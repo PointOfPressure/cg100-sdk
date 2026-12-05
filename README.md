@@ -16,19 +16,26 @@ Help and questions: the [Casio Unlocked Discord](https://discord.gg/RHapgDBtj7) 
     new-addin.sh    copy hello/ into a new add-in
     build.sh        build one add-in into a .g3a
     tools/mkfont.py turn a TTF into a gint font
+    tools/get-toolchain.sh  the prebuilt toolchain (Linux x86_64)
+    AGENTS.md       rules and checks for anyone (or any coding agent) changing this repo
 
 ## 1. Toolchain (once)
 
 You need the SH cross compiler, the fxSDK and the CG100 gint fork. Stock gint won't do: it has no OS 02.20 table.
 
+On Linux x86_64, get the prebuilt one (about 55 MB, SHA-256 checked; sources listed in its release):
+
+    tools/get-toolchain.sh          # -> ~/.local/share/cg100-toolchain
+
+It needs cmake, make, Python 3 with Pillow and libpng. Anywhere else, build it (macOS too; on Windows, use WSL):
+
     git clone https://github.com/cheparukhin/cgdoom-cg100 ~/cgdoom-cg100
     cd ~/cgdoom-cg100
     tools/build-toolchain.sh
 
-It needs cmake, libpng, libusb, ncurses and Python 3 with Pillow, and takes a while (it builds GCC). Its
-docs/DEVELOPMENT.md lists the pinned commits. Linux and macOS. On Windows, use WSL.
+That takes a while (it builds GCC). Its docs/DEVELOPMENT.md lists the pinned commits.
 
-If your toolchain is somewhere else: `export CG100_TOOLCHAIN=/path/to/cgdoom-cg100/toolchain`.
+If your toolchain is somewhere else: `export CG100_TOOLCHAIN=/path/to/toolchain`.
 
 ## 2. Make and build an add-in
 

@@ -1,0 +1,31 @@
+name: build
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake make python3-pil libpng16-16t64
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cg100-toolchain
+          key: cg100-toolchain-${{ hashFiles('tools/get-toolchain.sh') }}
+      - name: Toolchain
+        run: tools/get-toolchain.sh
+      - name: Build hello
+        run: ./build.sh hello
+      - name: Build a new add-in from the template
+        run: ./new-addin.sh citest CITest && ./build.sh citest
+      - name: Size and printf checks
+        run: |
+          for f in hello/*.g3a citest/*.g3a; do
+            s=$(stat -c %s "$f"); echo "$f $s bytes"
+            [ "$s" -le 2097152 ] || { echo "::error::$f is over 2 MiB"; exit 1; }
+          done
+          if grep -rnE '%[-+ #0]*\*|%[-+ #0]*[0-9]*\.\*' lib hello --include=*.c --include=*.h; then
+            echo "::error::starred printf width/precision: fxlibc doesn't support it"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hello.g3a
+          path: hello/Hello.g3a
