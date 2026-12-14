@@ -202,21 +202,19 @@ def source_checks(addin, info):
 
 
 def find_toolchain():
-    tc = os.environ.get('CG100_TOOLCHAIN')
-    if tc:
-        return tc
-    for d in ('~/.local/share/cg100-toolchain', '~/cgdoom-cg100/toolchain', '~/dev/cgdoom-cg100/toolchain'):
-        d = os.path.expanduser(d)
-        if os.access(os.path.join(d, 'bin', 'fxsdk'), os.X_OK):
-            return d
-    return None
+    """(folder, None) or (None, where it looked): tools/toolchain.sh decides."""
+    p = subprocess.run([os.path.join(ROOT, 'tools', 'toolchain.sh')], capture_output=True, text=True)
+    if p.returncode == 0:
+        return p.stdout.strip(), None
+    return None, p.stderr.strip()
 
 
 def build_checks(addin, info):
-    tc = find_toolchain()
+    tc, why = find_toolchain()
     if not tc:
-        fail('no calculator toolchain, so no .g3a was built',
-             'Run tools/get-toolchain.sh (Linux x86_64), or use CI (README: "No Linux?"). Sim checks still ran.')
+        fail('no calculator toolchain, so no .g3a was built: ' + why,
+             'Run tools/get-toolchain.sh (Linux x86_64). If you put it somewhere else: '
+             'export CG100_TOOLCHAIN=<that folder>. No Linux: CI (README: "No Linux?"). Sim checks still ran.')
         return None
     p = subprocess.run([os.path.join(ROOT, 'build.sh'), addin], capture_output=True, text=True)
     log = p.stdout + p.stderr

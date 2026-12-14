@@ -17,4 +17,4 @@ mkdir -p "$dest"
 tar -xJf "$tmp/tc.tar.xz" -C "$dest" --strip-components=1
 "$dest/bin/sh-elf-gcc" --version | head -1
 echo "Toolchain in $dest"
-[ "$dest" = "$HOME/.local/share/cg100-toolchain" ] || echo "Set CG100_TOOLCHAIN=$dest so build.sh finds it."
+[ "$dest" = "$HOME/.local/share/cg100-toolchain" ] || echo "Not the default folder: export CG100_TOOLCHAIN=$dest in every shell (or ~/.bashrc), so build.sh and check.sh find it."
