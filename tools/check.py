@@ -306,7 +306,7 @@ def sim_checks(addin, keys, strict):
     for l in txt.splitlines():
         if l.startswith('WARNING: '):
             msg = l[9:]
-            if 'file calls within' in msg:
+            if 'file calls in 10 frames' in msg:
                 fail('sim: ' + msg.split(':')[0], 'Read files at start; write when something changes, not every frame.')
             elif 'cg_init() was never called' in msg or 'cg_quit()' in msg:
                 fail('sim: ' + msg, 'main(): if(!cg_init()) return 1; ... cg_quit(); return 0;')

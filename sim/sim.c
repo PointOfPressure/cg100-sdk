@@ -57,6 +57,8 @@ static bool frames_all = true;
 static bool did_init, did_quit;
 static int warnings;
 static bool window_mode;
+static int file_ops_now;            /* file calls since the last frame */
+static int file_frames;             /* frames in a row that each had file calls */
 
 #define DUPDATE_US   6000   /* a frame to the panel takes a few ms on the calculator */
 #define FILE_OP_US   30000  /* a file call hands over to the OS: tens of ms */
@@ -796,6 +798,11 @@ void dimage(int x, int y, bopti_image_t const *img)
 
 void dupdate(void)
 {
+    file_frames = file_ops_now ? file_frames + 1 : 0;
+    file_ops_now = 0;
+    if(file_frames >= 10 && once("file loop"))
+        warn("file calls in 10 frames in a row: a file call inside the frame loop? Each one hands the "
+             "calculator to the OS for tens of ms. Read at start, write when something changes.");
     memcpy(panel, vram, sizeof panel);
     memcpy(shown, items, n_items * sizeof *items);
     n_shown = n_items;
@@ -973,18 +980,11 @@ static bool valid_name(char const *name)
     return valid_83(folder, true) && valid_83(sep + 1, false);
 }
 
-static uint64_t file_times[8];
-static int file_times_i;
-
-/* Every file call: time passes, it's logged, and many in a short time warn */
+/* Every file call: time passes and it's logged */
 static bool file_op(char const *what, char const *name)
 {
     advance(FILE_OP_US);
-    file_times[file_times_i++ & 7] = now_us;
-    uint64_t oldest = file_times[file_times_i & 7];
-    if(file_times_i >= 8 && now_us - oldest < 2000000 && once("file loop"))
-        warn("8 file calls within 2 s: is a file call inside the frame loop? Each one hands the calculator to the OS "
-             "for tens of ms. Read at start, write when something changes.");
+    file_ops_now++;
     if(!valid_name(name)) {
         logp("%s \"%s\": refused, not an 8.3 name (-100)", what, name ? name : "(null)");
         if(once("bad name"))
@@ -1138,7 +1138,8 @@ int file_list(char const *pattern, file_entry_t *out, int max)
         char p[1400];
         snprintf(p, sizeof p, "%s/%s", files_dir, e->d_name);
         long sz = fsize_of(p);
-        if(sz < 0 || !match(pattern, e->d_name) || strlen(e->d_name) > 15) continue;
+        /* as lib/files.c: MPM's filter, so files under 0x7002 bytes are left out */
+        if(sz < 0x7002 || !match(pattern, e->d_name) || strlen(e->d_name) > 15) continue;
         snprintf(out[n].name, sizeof out[n].name, "%s", e->d_name);
         out[n].size = (uint32_t)sz;
         n++;

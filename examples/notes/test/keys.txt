@@ -1,0 +1,8 @@
+# New note. Type "Hi there" (ALPHA: abc -> 123 -> ABC), a new line, then "2+2".
+EXE
+ALPHA ALPHA SIN ALPHA COS DOT DIV SIN SQUARE 6 SQUARE
+EXE ALPHA 2 PLUS 2
+# BACK saves NOTE1.TXT; the list shows its first line. Open it again, move the cursor.
+BACK DOWN EXE UP LEFTx3
+# Leave without changes, and quit.
+BACK BACK

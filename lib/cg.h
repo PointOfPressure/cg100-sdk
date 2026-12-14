@@ -203,7 +203,9 @@ int file_read(char const *name, void *buf, int max);
    returns the number read, 0 at or past the end. */
 int file_read_part(char const *name, int offset, void *buf, int size);
 /* Storage files matching a pattern ("*.g3a"), in the OS's order, as MPM
-   lists add-ins. Returns how many were written to out, or an error. */
+   lists add-ins. Returns how many were written to out, or an error.
+   MPM's filter: files under 0x7002 bytes (28,674) are left out, so this
+   doesn't find small data files: try their names with file_size(). */
 typedef struct { char name[16]; uint32_t size; } file_entry_t;
 int file_list(char const *pattern, file_entry_t *out, int max);
 /* Creates or replaces the file. Sizes are rounded up to an even number of
