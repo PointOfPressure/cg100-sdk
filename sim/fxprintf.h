@@ -1,8 +1,9 @@
-/* The calculator's printf (fxlibc) has no '*' width or precision: it skips
-   the star and takes the next argument as the count, so "%.*s" prints
-   garbage on the calculator but looks right on a PC. The simulator builds
-   every file with this header (sim.sh, -include): a format with a star stops
-   the simulator with a message instead of looking right. */
+/* The calculator's printf is fxlibc's, not a PC's. Most formats print the same,
+   but a few don't: '*' width or precision (skipped: "%.*s" prints garbage), %a
+   (prints nothing), %.0s (prints the whole string), %#g (drops trailing zeros),
+   %lc/%ls. The simulator builds every file with this header (sim.sh, -include):
+   such a format stops the simulator with a message (sim.c, fmt_check) instead
+   of looking right on the PC. */
 #ifndef CG_SIM_FXPRINTF_H
 #define CG_SIM_FXPRINTF_H
 #include <stdio.h>

@@ -130,6 +130,32 @@ def loops_with(code, pos_list):
     return spans
 
 
+# What fxlibc's printf does differently (checked in the emulator; sim.c's fmt_check is the same list)
+FMT_RE = re.compile(r"%([-+ #0']*)(\*|\d*)(?:\.(\*|\d*))?(hh|h|ll|l|z|j|t|L|q)?([A-Za-z%]?)")
+STAR_FIX = ('Copy the part you want into a buffer with memcpy and print that with %s, '
+            'or use a fixed width (%5d).')
+
+
+def fmt_problem(s):
+    for m in FMT_RE.finditer(s):
+        flags, width, prec, size, conv = m.groups()
+        if conv == '%':
+            continue
+        if width == '*' or prec == '*':
+            return ('uses *', "The calculator's printf has no * width/precision (\"%.*s\" prints garbage). " + STAR_FIX)
+        if ' ' in flags and conv in ('a', 'A', 's', 'c'):
+            continue    # "50% as good": prose more likely than a format
+        if conv in ('a', 'A'):
+            return ('uses %a', "The calculator's printf prints nothing for %a. Use %g or %e.")
+        if conv == 's' and prec is not None and (prec == '' or int(prec) == 0):
+            return ('uses %.0s', "The calculator's printf prints the whole string for %.0s. Leave the %s out instead.")
+        if conv in ('g', 'G') and '#' in flags:
+            return ('uses %#g', "The calculator's printf drops trailing zeros even with #. Use %.Nf for fixed decimals.")
+        if conv in ('c', 's') and size in ('l', 'L'):
+            return ('uses %lc/%ls', 'Wide characters differ on the calculator: write UTF-8 in a char string, print with %s.')
+    return None
+
+
 def source_checks(addin, info):
     main_files = []
     for rel in info['sources']:
@@ -147,14 +173,13 @@ def source_checks(addin, info):
             fail('%s:%d uses gint key name %s' % (rel, line_of(code, m.start()), m.group(0)),
                  "gint's key names are wrong for the CG100: use cg.h's K_ names (K_EXE, K_UP, K_7...).")
             break
-        # printf formats with '*'
+        # printf formats the calculator's printf (fxlibc) prints differently
         for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', raw):
             s = m.group(1)
-            if re.search(r'%[-+ #0]*(\*|\d*\.\*)', s) and not strip_code(raw[:m.start()]).rstrip().endswith('//'):
+            bad = fmt_problem(s) if '%' in s else None
+            if bad and not strip_code(raw[:m.start()]).rstrip().endswith('//'):
                 if code[m.start():m.start() + 1] == '"':
-                    fail('%s:%d printf format "%s" uses *' % (rel, line_of(raw, m.start()), s),
-                         "The calculator's printf has no * width/precision (\"%.*s\" prints garbage). "
-                         "Copy the part you want into a buffer with memcpy and print that with %s.")
+                    fail('%s:%d printf format "%s" %s' % (rel, line_of(raw, m.start()), s, bad[0]), bad[1])
         if re.search(r'\bint\s+main\s*\(', code):
             main_files.append(rel)
             if not re.search(r'\bcg_init\s*\(', code):
@@ -302,7 +327,8 @@ def sim_checks(addin, keys, strict):
     if rc == 3:
         fail('the add-in got stuck in the simulator', 'Every loop must call keys_update()/key_wait() or cg_sleep_ms(), and dupdate() to show anything.')
     if rc == 4:
-        fail('printf format with * reached at run time', "The calculator's printf has no * width/precision.")
+        fail('a printf format the calculator prints differently reached at run time',
+             "The sim's message above says which and what to use instead.")
     for l in txt.splitlines():
         if l.startswith('WARNING: '):
             msg = l[9:]

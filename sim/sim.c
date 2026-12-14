@@ -107,9 +107,19 @@ static bool once(char const *key)
     return true;
 }
 
-//--- printf without '*' (fxprintf.h) ------------------------------------------
+//--- printf as the calculator's fxlibc has it (fxprintf.h) ---------------------
+// Checked in the fx-CG100 emulator with the toolchain's own fxlibc: h hh l ll z j t L
+// work, precision works (%.3g, %.3s), but these don't do what a PC's printf does.
 
-static void star_check(char const *fmt)
+static void fmt_bad(char const *fmt, char const *what, char const *fix)
+{
+    char msg[400];
+    snprintf(msg, sizeof msg, "printf format \"%s\" %s. Fix: %s", fmt, what, fix);
+    warn("%s", msg);
+    finish("stopped: unsupported printf format", 4);
+}
+
+static void fmt_check(char const *fmt)
 {
     for(char const *p = fmt; p && *p; p++) {
         if(*p != '%')
@@ -117,29 +127,53 @@ static void star_check(char const *fmt)
         p++;
         if(*p == '%')
             continue;
-        while(*p && !strchr("diouxXeEfFgGaAcspn", *p)) {
-            if(*p == '*') {
-                char msg[200];
-                snprintf(msg, sizeof msg, "printf format \"%s\" uses '*': the calculator's printf "
-                    "doesn't support it and prints garbage. Fix: cut the string first, or use a fixed width.", fmt);
-                warn("%s", msg);
-                finish("stopped: unsupported printf format", 4);
-            }
+        bool alt = false, wide = false;
+        int prec = -1;
+        for(; *p && strchr("-+ #0'", *p); p++)
+            if(*p == '#') alt = true;
+        if(*p == '*')
+            fmt_bad(fmt, "uses '*': the calculator's printf skips it and prints garbage",
+                "cut the string first (memcpy into a buffer, then %s), or use a fixed width");
+        while(*p >= '0' && *p <= '9') p++;
+        if(*p == '.') {
+            p++;
+            if(*p == '*')
+                fmt_bad(fmt, "uses '*': the calculator's printf skips it and prints garbage",
+                    "cut the string first (memcpy into a buffer, then %s), or use a fixed width");
+            prec = 0;
+            while(*p >= '0' && *p <= '9') prec = prec * 10 + (*p++ - '0');
+        }
+        while(*p && strchr("hlzjtLq", *p)) {
+            if(*p == 'l' || *p == 'L') wide = true;
             p++;
         }
         if(!*p)
             break;
+        if(*p == 'a' || *p == 'A')
+            fmt_bad(fmt, "uses %a: the calculator's printf prints nothing for it", "use %g or %e");
+        else if(!strchr("diouxXeEfFgGcspnm", *p))
+            fmt_bad(fmt, "has a conversion the calculator's printf doesn't know",
+                "use only %d %i %u %x %X %o %c %s %f %e %g %p (with h hh l ll z j t)");
+        else if(*p == 's' && prec == 0)
+            fmt_bad(fmt, "uses %.0s: the calculator's printf prints the whole string for it",
+                "leave the %s out when there is nothing to print");
+        else if(alt && (*p == 'g' || *p == 'G'))
+            fmt_bad(fmt, "uses %#g: the calculator's printf drops the trailing zeros anyway",
+                "use %.Nf for a fixed number of decimals");
+        else if(wide && (*p == 'c' || *p == 's'))
+            fmt_bad(fmt, "uses %lc or %ls: wide characters differ on the calculator",
+                "write UTF-8 in a char string and print it with %s");
     }
 }
 
 int sim_vsnprintf(char *out, size_t size, char const *fmt, va_list args)
 {
-    star_check(fmt);
+    fmt_check(fmt);
     return vsnprintf(out, size, fmt, args);
 }
 int sim_vsprintf(char *out, char const *fmt, va_list args)
 {
-    star_check(fmt);
+    fmt_check(fmt);
     return vsprintf(out, fmt, args);
 }
 int sim_snprintf(char *out, size_t size, char const *fmt, ...)
