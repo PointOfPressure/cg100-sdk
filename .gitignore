@@ -1,3 +1,6 @@
 build-cg/
 *.g3a
 __pycache__/
+build-sim/
+sim-out/
+release/
