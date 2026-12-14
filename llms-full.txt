@@ -343,6 +343,8 @@ Making a sprite sheet: any editor, or a few lines of Python with Pillow.
 - Quitting with exit() or a quit handler          -> break out of the loop, cg_quit(); return 0;
 - A file name like "highscore.dat"                -> 8.3: "HISCORE.DAT"
 - Calling file_list() to find your small files    -> it skips files under 28,674 bytes
+- An animation that sleeps without keys_update()  -> keys pressed and let go meanwhile are lost
+  (on the calculator too). Keep animations short, or call keys_update() in them.
 - Code for the fx-CG50 (Prizm) SDK, fxcg, Bdisp_* -> rewrite with cg.h + gint drawing
 
 ======================================================================================
@@ -377,6 +379,9 @@ Key script words (spaces between):
     RIGHT:1500   held 1.5 s           RIGHTx5   five presses
     SHIFT+7      together             wait:2000 two seconds, no key
     gap:150      150 ms after each later key (300 by default)   hold:50  keys down 50 ms
+Each picture is taken 300 ms after the key is let go (the gap). If a key starts
+something slower (an animation, a long calculation), add a wait:N after it, or the next
+key arrives while the add-in is busy and is lost, as it would be on the calculator.
 test/keys.txt holds the add-in's own script (# starts a comment); sim.sh and check.sh
 use it when no --keys is given. End it with the keys that quit.
 Files the add-in writes go to myapp/sim-out/files/ (emptied each run).

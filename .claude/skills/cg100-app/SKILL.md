@@ -27,7 +27,8 @@ know no C: decide the details yourself, ask only about what the app should do.
 Write `<folder>/src/main.c` (one file is fine up to ~600 lines). Images: PNGs in `assets/`, listed
 under `ASSETS` in `CMakeLists.txt`, with `assets/fxconv-metadata.txt` (llms-full.txt section 7).
 Write `<folder>/test/keys.txt`: the keys that visit every screen and feature, ending with the keys
-that quit. `#` comments say what each line shows.
+that quit. `#` comments say what each line shows. After a key that starts something slow (an
+animation), add `wait:600`: a key pressed while the add-in is busy is lost, on the calculator too.
 
 ## 2. Run it and LOOK
 
