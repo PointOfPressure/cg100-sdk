@@ -1,5 +1,11 @@
+# Builds and checks every add-in in the repository on each push (also from the browser: edit a
+# file on GitHub, commit, and this runs). The .g3a files and the simulator's pictures are the
+# run's Artifacts: Actions tab -> the run -> Artifacts at the bottom.
 name: build
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -13,19 +19,23 @@ jobs:
           key: cg100-toolchain-${{ hashFiles('tools/get-toolchain.sh') }}
       - name: Toolchain
         run: tools/get-toolchain.sh
-      - name: Build hello
-        run: ./build.sh hello
-      - name: Build a new add-in from the template
-        run: ./new-addin.sh citest CITest && ./build.sh citest
-      - name: Size and printf checks
-        run: |
-          for f in hello/*.g3a citest/*.g3a; do
-            s=$(stat -c %s "$f"); echo "$f $s bytes"
-            [ "$s" -le 2097152 ] || { echo "::error::$f is over 2 MiB"; exit 1; }
-          done
-          if grep -rnE 'printf *\([^;]*"[^"]*%[-+ #0]*([0-9]*\.)?\*' lib hello --include=*.c --include=*.h; then
-            echo "::error::starred printf width/precision: fxlibc doesn't support it"; exit 1; fi
-      - uses: actions/upload-artifact@v4
+      - name: A new add-in from the template builds
+        run: ./new-addin.sh citest CITest && ./check.sh citest && rm -rf citest
+      - name: Build and check every add-in
+        run: tools/check-all.sh
+      - name: The .g3a files
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: Hello.g3a
-          path: hello/Hello.g3a
+          name: g3a-files
+          path: release/ci/g3a/
+          if-no-files-found: warn
+      - name: The simulator's pictures and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screens
+          path: |
+            release/ci/screens/
+            release/ci/*.log
+          if-no-files-found: warn

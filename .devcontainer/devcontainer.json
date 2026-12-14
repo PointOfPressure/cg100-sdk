@@ -1,0 +1,10 @@
+{
+  "name": "CG100 SDK",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "postCreateCommand": "sudo apt-get update -qq && sudo apt-get install -y -qq cmake make gcc python3-pil libpng16-16t64 zlib1g-dev && tools/get-toolchain.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.cpptools"]
+    }
+  }
+}

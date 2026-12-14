@@ -1,0 +1,648 @@
+# CG100 SDK: all an AI needs to write add-ins for the CASIO fx-CG100 / Graph Math+
+
+This one file is enough to write a working add-in (a .g3a program) for a jailbroken
+fx-CG100 or Graph Math+ in C. Paste it into a chat AI, then describe the app you want.
+The SDK it describes: lib/ (the base, lib/cg.h), sim.sh (a simulator on a PC),
+check.sh (builds the .g3a and checks the rules), new-addin.sh, examples/.
+
+How an AI should answer a request like "make me a snake game":
+1. Write the whole add-in: CMakeLists.txt, src/main.c, test/keys.txt (section 1).
+   Keep it to one main.c unless it is big. Use only what this file lists.
+2. Follow every rule in section 0. Each one, broken, freezes or resets the calculator.
+3. Tell the person how to build and try it (section 10), and to send back any
+   check.sh line that says FAIL, or what looks wrong in the simulator's pictures.
+
+Not affiliated with or endorsed by CASIO.
+
+======================================================================================
+## 0. Rules (break one and the calculator freezes, resets or refuses the add-in)
+======================================================================================
+
+- main() starts with `if(!cg_init()) return 1;` and ends with `cg_quit(); return 0;`.
+  Quit only by returning from main(). BACK should quit (or go back a screen).
+- Keys only through cg.h: keys_update() + key_pressed(K_EXE) / key_down(K_UP), or
+  key_wait(). NEVER gint's getkey(), getkey_opt(), keydown(), pollevent(),
+  clearevents(), <gint/keyboard.h> or gint's KEY_ names: they are wrong on the CG100.
+- NEVER gint_osmenu(), gint_poweroff(), gint_set_quit_handler(). Use cg_power_off()
+  (power.h) to switch off.
+- printf-family formats have no `*`: "%.*s" and "%*d" print garbage on the calculator.
+  Copy the part you want into a buffer and print that with %s.
+- Big arrays: malloc() them (about 6 MiB of heap). Globals/statics (.data + .bss)
+  share 512 KiB with gint's screen buffer: keep all of them under about 250 KB.
+- The stack is small and its size unknown: no local array over a few KB
+  (check.sh fails a function with more than 4 KB of locals). No deep recursion.
+- File calls (file_read, file_write, save_write ...) hand the calculator to the OS for
+  tens of ms each: read at start, write when something changes (game over, leaving a
+  screen). NEVER in every frame. Redraw the whole screen after one.
+- 16/32-bit reads from an odd address crash (address error). Don't cast a byte pointer
+  to int*/uint32_t* unless it is 4-aligned; memcpy unaligned data instead.
+- Screen 396 x 224 pixels, colours RGB565: C_RGB(r, g, b) with each part 0-31.
+  Nothing appears until dupdate().
+- Every loop that waits must call keys_update()/key_wait() and cg_sleep_ms() (or
+  key_wait*), and dupdate() to show anything. A loop that never does freezes it
+  (the way out: hold SHIFT + 7 + 3 + AC for 2 s).
+- File names 8.3 ("SNAKE.SAV"): 1-8 letters/digits/_/-, a dot, 1-3 more.
+- The add-in's NAME/FILE: 1-8 letters or digits ("Snake.g3a"). Binary at most 2 MiB.
+- Include what you use: <stdio.h> for snprintf, <string.h> for memcpy/strlen,
+  <stdlib.h> for abs/rand/malloc, <math.h> for sin/sqrt. The calculator's compiler
+  makes a missing declaration an error.
+- There is no console: printf()/puts() show nothing. Draw text with text().
+- Old fx-CG50 / Prizm .g3a files and code for them (fxcg syscalls, libfxcg, Bdisp_*,
+  GetKey, PRGM_GetKey, Bfile_* directly) do NOT run on the CG100. Only this SDK's
+  base on the CG100 gint fork does.
+
+======================================================================================
+## 1. What an add-in is: the files
+======================================================================================
+
+    myapp/
+      CMakeLists.txt          build description (below)
+      src/main.c              the code
+      assets/icon-uns.png     menu icon, 92 x 64 PNG (copy hello/assets/ if none)
+      assets/icon-sel.png     the same, selected (92 x 64)
+      assets/*.png            images, if any (section 7)
+      test/keys.txt           keys for the simulator and check.sh (section 10)
+
+The folder sits in the SDK's root, next to hello/ (./new-addin.sh myapp MyApp makes it).
+
+CMakeLists.txt (change the three names; Name: 1-8 letters/digits):
+
+    cmake_minimum_required(VERSION 3.15)
+    project(MyApp VERSION 1.0 LANGUAGES C ASM)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../lib/cg100.cmake)
+
+    cg100_addin(TARGET myapp FILE "MyApp.g3a" NAME "MyApp"
+      ICON_UNS assets/icon-uns.png ICON_SEL assets/icon-sel.png
+      SOURCES src/main.c
+      ASSETS assets/sprites.png)       # only if there are images; else drop this line
+
+(In examples/<name>/ the include is ../../lib/cg100.cmake: one level deeper.)
+
+======================================================================================
+## 2. Two shapes of main()
+======================================================================================
+
+A game or anything that moves: a frame loop.
+
+    #include "cg.h"
+    #include <stdio.h>
+
+    int main(void)
+    {
+        if(!cg_init())
+            return 1;
+        int x = 190, y = 100;
+        while(1) {
+            keys_update();                       /* once per frame */
+            if(key_pressed(K_BACK))
+                break;
+            if(key_down(K_LEFT)  && x > 0)        x -= 2;
+            if(key_down(K_RIGHT) && x < DWIDTH-16) x += 2;
+
+            ui_frame("My game");                 /* clears, draws the title bar */
+            drect(x, y, x + 15, y + 15, CG_ACCENT);
+            ui_hint("Arrows: move     BACK: quit");
+            dupdate();                           /* show it */
+            cg_sleep_ms(10);
+        }
+        cg_quit();
+        return 0;
+    }
+
+Time things with cg_ms() (milliseconds since cg_init), not by counting frames:
+`if((int32_t)(cg_ms() - next) >= 0) { next = cg_ms() + 150; step(); }`.
+
+A menu, a form, anything that only changes on a key: draw, then wait.
+
+    while(1) {
+        draw_screen();
+        dupdate();
+        int k = key_wait();                      /* sleeps until a key */
+        if(k == K_BACK) break;
+        if(k == K_UP) ...
+    }
+
+For a blinking cursor: `int k = key_wait_timeout(500); if(k < 0) { blink = !blink; continue; }`
+
+======================================================================================
+## 3. The screen
+======================================================================================
+
+- DWIDTH = 396, DHEIGHT = 224. (0,0) is the top-left corner. Rectangles include both
+  corners: drect(0, 0, 395, 223, c) fills the screen.
+- Colours: C_RGB(r, g, b), each 0-31. Named: C_WHITE, C_BLACK, C_LIGHT, C_DARK,
+  C_RED, C_GREEN, C_BLUE. C_NONE = transparent (no fill / no border), C_INVERT.
+  The base's palette: CG_BG (white), CG_FG (black), CG_BAR (title bar, near black),
+  CG_ACCENT (orange, selection), CG_DIM (grey text).
+- ui_frame("Title") clears to CG_BG and draws the title bar over y = 0..25 (title in
+  white font_m at 8,4). Content starts at y = 30.
+- ui_hint("EXE: go     BACK: quit") draws a help line at the bottom: a rule at
+  y = 206, text in font_s at y = 209. Content above y = 205 then.
+- Text heights: font_s 13 px, font_m 17 px, font_l 23 px (bold), font_mono 14 px
+  (every character 7 px wide: 56 a line). A 20-22 px row height suits font_m lists.
+- Write on-screen words the way CASIO's OS does: short and plain, key names as on the
+  keys (EXE, AC, BACK, SHIFT, ALPHA, OK, DEL), "EXE: start     BACK: quit".
+
+======================================================================================
+## 4. The base: lib/cg.h (everything, in plain words)
+======================================================================================
+
+#include "cg.h" gives this and gint's drawing (section 6).
+
+System
+    bool cg_init(void);           // first thing in main(); false = return 1 at once
+                                  // (false in CASIO's Exam Mode, which it explains)
+    void cg_quit(void);           // last thing before return 0
+    uint32_t cg_ms(void);         // ms since cg_init (4 ms steps; pauses during file calls)
+    void cg_sleep_ms(int ms);     // sleep (the CPU rests)
+    char const *cg_os_version(void);  // "02.20.0000"
+    size_t cg_ram_free(void);     // free heap, bytes
+    void cg_kill_chord(bool on);  // SHIFT+7+3+AC held 2 s quits any add-in (on by default)
+    char const cg_app_name[] = "Snake";  // optional global: names the add-in if refused
+
+Keys (codes K_..., section 5)
+    void keys_update(void);       // read the keyboard: once per frame
+    bool key_down(int k);         // held now
+    bool key_pressed(int k);      // went down since the last keys_update()
+    bool key_released(int k);     // went up since the last keys_update()
+    bool key_repeat(int k);       // pressed, then again while held (arrows only)
+    int  key_any_pressed(void);   // code of a key just pressed, or -1
+    bool key_any_down(void);
+    int  key_wait(void);          // sleep until a key press (or arrow repeat), return its code
+    int  key_wait_timeout(int ms);// same, -1 after ms
+    void key_wait_release(void);  // until every key is up (max 3 s)
+    char const *key_name(int k);  // "EXE", "sin", "7" ...
+    Auto-repeat is CASIO's: only the four arrows repeat (after 500 ms, every 50 ms).
+
+Text (fonts: font_s, font_m, font_l, font_mono; ASCII, Latin-1, Greek, arrows ←↑→↓,
+maths symbols: write them straight in strings, UTF-8: "θ = π/3, √2 ≈ 1.414, x², ≤, ∞")
+    int  text(int x, int y, int color, font_t const *font, char const *fmt, ...);
+                                  // printf-style, top-left at (x,y); returns x after it
+    void text_center(int x, int y, int color, font_t const *font, char const *fmt, ...);
+    void text_right(int x, int y, int color, font_t const *font, char const *fmt, ...);
+                                  // centred on x / ending at x
+    int  text_width(font_t const *font, char const *str);
+    int  text_height(font_t const *font);
+    int  text_wrap(int x, int y, int width, int color, font_t const *font, char const *str);
+                                  // word-wrapped; "\n" breaks; returns y below it
+    printf formats: %d %u %x %s %c %f %.2f %g %e, flags - + 0 and widths (%5d, %-10s,
+    %02d). No %* (rule 0).
+
+Screens
+    void ui_frame(char const *title);      // clear + title bar (content from y = 30)
+    void ui_hint(char const *hint);        // help line at the bottom
+    int  ui_menu(char const *title, char const *const *items, int count, int start);
+                                           // a list; UP/DOWN, OK/EXE picks (index), BACK = -1;
+                                           // 8 rows visible, scrolls; PAGE UP/DOWN jump
+    void ui_message(char const *title, char const *text);   // waits for OK/EXE/BACK
+    bool ui_confirm(char const *title, char const *text);   // OK/EXE = true, BACK = false
+    Colours: CG_BG, CG_FG, CG_BAR, CG_ACCENT, CG_DIM.
+
+Files (the calculator's storage root; names 8.3; one folder level: "GAME\\LEVEL1.DAT")
+Every call takes tens of ms (rule 0). Negative result = error: -1 no such file,
+-100 bad name, -101 no memory, -102 bad argument.
+    int file_read(char const *name, void *buf, int max);        // bytes read
+    int file_read_part(char const *name, int offset, void *buf, int size);
+    int file_write(char const *name, void const *data, int size); // create/replace; 0 = ok
+    int file_write_part(char const *name, int offset, void const *data, int size, int total);
+                                  // a big file in parts: offset 0 first (creates it)
+    int file_size(char const *name);
+    int file_delete(char const *name);
+    int file_mkdir(char const *name);
+    int file_list(char const *pattern, file_entry_t *out, int max);
+                                  // ONLY lists files of 28,674 bytes or more (it is MPM's
+                                  // add-in list). For your own small files, try names
+                                  // with file_size() or file_read().
+    Sizes are stored rounded up to an even number (the OS's rule): a 5-byte text file
+    reads back as 6 bytes, the last one 0.
+Saves (a header + checksum, so a damaged file is refused, not loaded):
+    int save_write(char const *name, void const *data, int size);  // 0 = ok
+    int save_read(char const *name, void *buf, int max);  // size read; -1 none,
+                                  // -110 damaged/not a save, -111 bigger than max
+    Typical: `if(save_read("GAME.SAV", &best, sizeof best) != sizeof best) best = 0;`
+    For a settings struct, put a version number in it and use defaults when it differs.
+
+More headers (include them yourself)
+    #include "battery.h"   int cg_battery_level(void);  // 3,2,1 bars, 17 low, 18 dead, 0 unknown
+                                                       // (an OS call: now and then, not per frame)
+    #include "power.h"     bool cg_power_off(void);     // switch off; returns when ON is pressed;
+                                                       // redraw after. Save first.
+    #include "clock.h"     void cg_clock_mode(int m);   // CG_CLOCK_SAVER / NORMAL (default) / FAST
+
+======================================================================================
+## 5. Keys
+======================================================================================
+
+K_ name       key                 K_ name      key           K_ name     key
+K_UP K_DOWN K_LEFT K_RIGHT  arrows K_OK        OK (centre)   K_EXE       EXE
+K_BACK        BACK                 K_AC        AC            K_DEL       DEL
+K_SHIFT       SHIFT                K_ALPHA     ALPHA         K_HOME      HOME
+K_SETTINGS    SETTINGS             K_TOOLS     TOOLS         K_CATALOG   CATALOG
+K_VARIABLE    VARIABLE             K_PREVTAB K_NEXTTAB tabs  K_PGUP K_PGDOWN page up/down
+K_XTT         x                    K_FRAC      fraction      K_SQRT      √
+K_POW         ^                    K_SQUARE    x²            K_EXP       e^x
+K_COMMA       ,                    K_SIN K_COS K_TAN        K_LPAR K_RPAR  ( )
+K_0 ... K_9   digits               K_DOT       .             K_EXP10     ×10^x
+K_PLUS K_MINUS K_MUL K_DIV  + − × ÷  K_FORMAT  FORMAT        K_ON        ON
+
+Don't use HOME or ON for your own things (people expect the OS's meaning). BACK leaves.
+Hold SHIFT + 7 + 3 + AC for 2 s: emergency exit from any add-in.
+
+Letters (CASIO's ALPHA letters printed on the keys; for typing text):
+    A x(XTT)  B FRAC  C √  D ^  E x²  F e^x  G ,  H sin  I cos  J tan  K (  L )
+    M 7  N 8  O 9  P 4  Q 5  R 6  S ×  T ÷  U 1  V 2  W 3  X +  Y −  Z 0  space: DOT
+In C:
+    static int const letter_keys[26] = { K_XTT, K_FRAC, K_SQRT, K_POW, K_SQUARE, K_EXP,
+        K_COMMA, K_SIN, K_COS, K_TAN, K_LPAR, K_RPAR, K_7, K_8, K_9, K_4, K_5, K_6,
+        K_MUL, K_DIV, K_1, K_2, K_3, K_PLUS, K_MINUS, K_0 };    /* A..Z */
+A text field usually toggles a mode with ALPHA (123 -> ABC -> abc), shows the mode
+at the top right, and uses EXE for a new line, DEL to delete (examples/notes).
+
+======================================================================================
+## 6. Drawing (gint, from <gint/display.h>, included by cg.h): the calls that are safe
+======================================================================================
+
+    void dclear(color_t color);
+    void drect(int x1, int y1, int x2, int y2, int color);     // filled, corners included
+    void drect_border(int x1, int y1, int x2, int y2, int fill, int border_width, int border_color);
+    void dpixel(int x, int y, int color);
+    int  dgetpixel(int x, int y);
+    void dline(int x1, int y1, int x2, int y2, int color);
+    void dhline(int y, int color);  void dvline(int x, int color);   // whole width/height
+    void dcircle(int xm, int ym, int r, int fill_color, int border_color);  // C_NONE: none
+    void dellipse(int x1, int y1, int x2, int y2, int fill_color, int border_color);
+    void dpoly(int const *x, int const *y, int n, int fill_color, int border_color);
+    void dimage(int x, int y, bopti_image_t const *img);
+    void dsubimage(int x, int y, bopti_image_t const *img, int left, int top, int w, int h, int flags);
+                                  // part of an image (a sprite sheet); flags DIMAGE_NONE
+    void dupdate(void);           // send the frame to the screen
+    Text through gint directly (prefer text() above):
+    font_t const *dfont(font_t const *f);   // returns the old one: dfont(&font_m)
+    void dtext(int x, int y, int fg, char const *s);
+    void dtext_opt(int x, int y, int fg, int bg, int halign, int valign, char const *s, int size);
+                                  // halign DTEXT_LEFT/CENTER/RIGHT, valign DTEXT_TOP/MIDDLE/BOTTOM
+    void dprint(int x, int y, int fg, char const *fmt, ...);
+    void dsize(char const *s, font_t const *f, int *w, int *h);
+    Without dfont(), gint draws in its own small 8x9 font: use text() with font_m etc.
+    uint16_t *gint_vram is the 396x224 frame (row-major) for fast pixel work.
+
+Not on the CG100 / not in this SDK: gint's keyboard, timers, USB, file (BFile) and OS
+calls, getkey; the fx-CG50's syscalls; anything needing an FPU instruction.
+
+======================================================================================
+## 7. Images and sprites
+======================================================================================
+
+1. Put a PNG in assets/ (transparent pixels allowed: alpha below 50% = transparent).
+2. List it in CMakeLists.txt: `ASSETS assets/sprites.png`
+3. Write assets/fxconv-metadata.txt:
+
+       sprites.png:
+         type: bopti-image
+         name: img_sprites
+         profile: rgb565a
+
+4. In C: `extern bopti_image_t img_sprites;` then dimage(x, y, &img_sprites), or for one
+   12x12 tile of a sheet: dsubimage(x, y, &img_sprites, tile * 12, 0, 12, 12, DIMAGE_NONE).
+   img_sprites.width / .height are its size.
+profile rgb565a: full colour, 2 bytes a pixel (checked in the emulator). p8 (256 colours,
+1 byte a pixel) is smaller for big pictures. Keep images small: the binary limit is 2 MiB.
+Making a sprite sheet: any editor, or a few lines of Python with Pillow.
+
+======================================================================================
+## 8. Numbers, memory, speed
+======================================================================================
+
+- The CPU (SH-4A, about 118 MHz) has no floating-point unit: float/double work (in
+  software, with <math.h>: sin, cos, sqrt, pow, exp, log, floor, fabs, isfinite ...)
+  but are slow in big inner loops. Games: use int, or fixed point (x * 256).
+- int is 32-bit, big-endian. rand()/srand() exist; for the same results in the
+  simulator and on the calculator, use your own small generator (examples/snake).
+- Heap: malloc/calloc/realloc/free, about 6 MiB in total. Check for NULL.
+- Static data (globals and statics): keep under about 250 KB in all (rule 0).
+- Stack: a few KB per function at most (rule 0).
+- A frame: redrawing all 396x224 and dupdate() takes a few ms. 30-60 frames a
+  second is fine for simple games; cg_sleep_ms(10..20) per frame.
+
+======================================================================================
+## 9. Common mistakes, and the fix
+======================================================================================
+
+- Using getkey()/GetKey()/keydown(KEY_EXE)        -> keys_update(); key_pressed(K_EXE)
+- Forgetting dupdate()                            -> nothing on screen: call it each frame
+- Forgetting keys_update() in a frame loop        -> keys never change
+- key_down() for "pressed once" (menus)           -> key_pressed() or key_wait()
+- Saving every frame / reading a file every frame -> once at start, once on change
+- snprintf(buf, n, "%.*s", len, s)                -> memcpy(tmp, s, len); tmp[len] = 0; "%s"
+- int big[100000]; as a global or a local         -> int *big = malloc(100000 * sizeof *big);
+- *(uint32_t *)(bytes + 1)                        -> memcpy(&v, bytes + 1, 4)
+- Text running off the right edge                 -> text_width() and wrap/shorten; text_wrap()
+- Characters not in the fonts (emoji, ✓, ◀, ˣ)    -> they are skipped: use ←↑→↓, x², ·, °, ±
+- dtext() without dfont() (tiny 8x9 font)         -> text(x, y, color, &font_m, "...")
+- abs() without <stdlib.h>, memcpy without <string.h> -> include them (it's an error)
+- Quitting with exit() or a quit handler          -> break out of the loop, cg_quit(); return 0;
+- A file name like "highscore.dat"                -> 8.3: "HISCORE.DAT"
+- Calling file_list() to find your small files    -> it skips files under 28,674 bytes
+- Code for the fx-CG50 (Prizm) SDK, fxcg, Bdisp_* -> rewrite with cg.h + gint drawing
+
+======================================================================================
+## 10. Building, simulating, checking (what to tell the person)
+======================================================================================
+
+On Linux (x86_64), in the SDK folder:
+    tools/get-toolchain.sh            # once: the calculator compiler (~55 MB)
+    ./new-addin.sh myapp MyApp        # a new add-in from the template (or make the files)
+    ./sim.sh myapp                    # run it on the PC: pictures in myapp/sim-out/
+    ./check.sh myapp                  # build myapp/MyApp.g3a and check every rule
+Windows: use WSL (Ubuntu), then as on Linux. macOS: not tried; the .g3a needs a
+toolchain built from cgdoom-cg100 (tools/build-toolchain.sh), or use CI (below).
+No Linux at all: make a GitHub repository from the SDK (it is a template), add the
+add-in's folder in the browser, and GitHub Actions builds every add-in; download the
+.g3a files from the run's "Artifacts".
+On the calculator: USB cable, choose USB flash drive mode, copy MyApp.g3a to it, eject.
+Then the add-in menu (MPM, installed by Casio Unlocked), pick it, EXE.
+
+The simulator (sim.sh): the add-in's own C built for the PC, headless, with
+AddressSanitizer and UBSan (a crash the calculator would get stops it with a file and
+line). Time is virtual: two minutes of waiting run in a second.
+    ./sim.sh myapp --keys "EXE RIGHT RIGHT wait:1000 BACK"
+Writes myapp/sim-out/00-start.png, 01-EXE.png, ... final.png (the 396x224 screen after
+each step) and log.txt (every text and image on each screen with its position and
+colour, key presses, file calls, warnings). LOOK at the PNGs: the text log can't show
+overlaps, colours that clash or things off-screen.
+Key script words (spaces between):
+    EXE  OK  BACK  AC  DEL  UP DOWN LEFT RIGHT  SHIFT  ALPHA  0-9  PLUS MINUS MUL DIV
+    DOT  SIN COS TAN  X  LPAR RPAR  POW SQUARE SQRT FRAC EXP EXP10 COMMA  PGUP PGDOWN
+    HOME SETTINGS TOOLS VARIABLE CATALOG FORMAT ON
+    RIGHT:1500   held 1.5 s           RIGHTx5   five presses
+    SHIFT+7      together             wait:2000 two seconds, no key
+    gap:150      150 ms after each later key (300 by default)   hold:50  keys down 50 ms
+test/keys.txt holds the add-in's own script (# starts a comment); sim.sh and check.sh
+use it when no --keys is given. End it with the keys that quit.
+Files the add-in writes go to myapp/sim-out/files/ (emptied each run).
+check.sh FAILs: forbidden calls, gint key names, no cg_init/cg_quit, %.* formats, static
+data over budget, functions with big locals, binary over 2 MiB, compiler warnings,
+icons not 92x64, a bad add-in name, a crash/hang in the sim, file calls every frame.
+It WARNs: file calls inside a drawing loop, text off the screen, missing characters,
+the add-in not quitting at the end of the key script, a screen that differs from
+test/final.png. Each line says how to fix it.
+What the simulator can't tell: real speed, the OS's behaviour beyond files, the
+hardware. Pictures from it are not a test on a calculator: say "simulated" until it has
+run on one.
+
+======================================================================================
+## 11. A complete example: Snake (examples/snake)
+======================================================================================
+
+=== FILE: examples/snake/CMakeLists.txt ===
+# Snake: a game loop, sprites from a PNG and a saved high score.
+cmake_minimum_required(VERSION 3.15)
+project(Snake VERSION 1.0 LANGUAGES C ASM)
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../lib/cg100.cmake)
+
+cg100_addin(TARGET snake FILE "Snake.g3a" NAME "Snake"
+  ICON_UNS assets/icon-uns.png ICON_SEL assets/icon-sel.png
+  SOURCES src/main.c
+  ASSETS assets/sprites.png)
+=== END FILE ===
+
+=== FILE: examples/snake/assets/fxconv-metadata.txt ===
+# How fxconv turns each image into C for the calculator.
+# rgb565a: full colour; transparent pixels stay transparent.
+sprites.png:
+  type: bopti-image
+  name: img_sprites
+  profile: rgb565a
+=== END FILE ===
+
+assets/sprites.png: three 12x12 pictures side by side (head, body, apple), transparent
+around them. assets/icon-uns.png, icon-sel.png: 92 x 64.
+
+=== FILE: examples/snake/src/main.c ===
+/* Snake: eat the apples, don't hit the walls or yourself.
+
+   Shows: a game loop timed with cg_ms(), sprites cut from one PNG
+   (assets/sprites.png), and a best score kept in a save file.
+   Keys: arrows turn, EXE starts, BACK quits. */
+
+#include "cg.h"
+#include <stdio.h>
+
+/* The playing field: 33 x 16 cells of 12 px under the title bar */
+#define CELL   12
+#define COLS   33
+#define ROWS   16
+#define TOP    30
+#define MAXLEN (COLS * ROWS)
+
+/* The sprites: one PNG with three 12 x 12 pictures side by side */
+extern bopti_image_t img_sprites;
+enum { SPR_HEAD = 0, SPR_BODY = 1, SPR_APPLE = 2 };
+
+static void sprite(int which, int col, int row)
+{
+    dsubimage(col * CELL, TOP + row * CELL, &img_sprites, which * CELL, 0, CELL, CELL, DIMAGE_NONE);
+}
+
+/* Small random numbers. Our own, so the simulator and the calculator agree. */
+static uint32_t seed = 1;
+static int random_below(int n)
+{
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return (int)(seed % (uint32_t)n);
+}
+
+/* The game. Small arrays like these are fine as globals (a few KB). */
+static int8_t snake_x[MAXLEN], snake_y[MAXLEN];   /* [0] is the head */
+static int length, dir_x, dir_y, next_x, next_y;
+static int apple_x, apple_y, score, best;
+
+static bool on_snake(int x, int y)
+{
+    for(int i = 0; i < length; i++)
+        if(snake_x[i] == x && snake_y[i] == y)
+            return true;
+    return false;
+}
+
+static void place_apple(void)
+{
+    do {
+        apple_x = random_below(COLS);
+        apple_y = random_below(ROWS);
+    } while(on_snake(apple_x, apple_y));
+}
+
+static void new_game(void)
+{
+    seed = cg_ms() | 1;     /* a different game each time */
+    length = 3;
+    for(int i = 0; i < length; i++) {
+        snake_x[i] = COLS / 2 - i;
+        snake_y[i] = ROWS / 2;
+    }
+    dir_x = next_x = 1;
+    dir_y = next_y = 0;
+    score = 0;
+    place_apple();
+}
+
+/* One move. Returns false when the snake hits something. */
+static bool step(void)
+{
+    dir_x = next_x;
+    dir_y = next_y;
+    int x = snake_x[0] + dir_x, y = snake_y[0] + dir_y;
+    if(x < 0 || x >= COLS || y < 0 || y >= ROWS)
+        return false;
+    bool eat = (x == apple_x && y == apple_y);
+    /* the tail moves away this step unless we grow */
+    int keep = eat ? length : length - 1;
+    for(int i = 0; i < keep; i++)
+        if(snake_x[i] == x && snake_y[i] == y)
+            return false;
+    if(eat && length < MAXLEN)
+        length++;
+    for(int i = length - 1; i > 0; i--) {
+        snake_x[i] = snake_x[i - 1];
+        snake_y[i] = snake_y[i - 1];
+    }
+    snake_x[0] = x;
+    snake_y[0] = y;
+    if(eat) {
+        score++;
+        place_apple();
+    }
+    return true;
+}
+
+static void draw_game(void)
+{
+    ui_frame("Snake");
+    text_right(DWIDTH - 8, 6, C_WHITE, &font_s, "Score %d   Best %d", score, best);
+    drect(0, TOP + ROWS * CELL, DWIDTH - 1, DHEIGHT - 1, CG_DIM);  /* floor under the field */
+    sprite(SPR_APPLE, apple_x, apple_y);
+    for(int i = length - 1; i >= 0; i--)
+        sprite(i == 0 ? SPR_HEAD : SPR_BODY, snake_x[i], snake_y[i]);
+}
+
+/* A centred box over the field, for the title and game-over screens */
+static void draw_box(char const *title, char const *line, char const *hint)
+{
+    int x0 = 78, y0 = 62, x1 = DWIDTH - 79, y1 = 170;
+    drect(x0, y0, x1, y1, CG_BG);
+    drect_border(x0, y0, x1, y1, C_NONE, 2, CG_BAR);
+    text_center(DWIDTH / 2, y0 + 14, CG_FG, &font_l, "%s", title);
+    text_center(DWIDTH / 2, y0 + 50, CG_FG, &font_m, "%s", line);
+    text_center(DWIDTH / 2, y0 + 80, CG_DIM, &font_s, "%s", hint);
+}
+
+/* Once per game: save the best score if it was beaten.
+   File calls are slow (tens of ms), so never every frame. */
+static void game_over(void)
+{
+    if(score > best) {
+        best = score;
+        save_write("SNAKE.SAV", &best, sizeof best);
+    }
+}
+
+int main(void)
+{
+    if(!cg_init())
+        return 1;
+
+    /* The best score: read once at start. No file yet = 0. */
+    if(save_read("SNAKE.SAV", &best, sizeof best) != sizeof best)
+        best = 0;
+
+    enum { TITLE, PLAY, OVER } state = TITLE;
+    uint32_t next_step = 0;
+    char line[40];
+
+    new_game();
+    while(1) {
+        keys_update();
+        if(key_pressed(K_BACK))
+            break;
+
+        if(state == PLAY) {
+            /* Turn, but never straight back into yourself */
+            if(key_pressed(K_UP)    && dir_y == 0) { next_x = 0;  next_y = -1; }
+            if(key_pressed(K_DOWN)  && dir_y == 0) { next_x = 0;  next_y = 1;  }
+            if(key_pressed(K_LEFT)  && dir_x == 0) { next_x = -1; next_y = 0;  }
+            if(key_pressed(K_RIGHT) && dir_x == 0) { next_x = 1;  next_y = 0;  }
+
+            /* Move at a fixed pace, a little faster as the snake grows */
+            if((int32_t)(cg_ms() - next_step) >= 0) {
+                int pace = 140 - 3 * score;
+                next_step = cg_ms() + (pace < 60 ? 60 : pace);
+                if(!step()) {
+                    state = OVER;
+                    game_over();
+                }
+            }
+        }
+        else if(key_pressed(K_EXE) || key_pressed(K_OK)) {
+            new_game();
+            state = PLAY;
+            next_step = cg_ms();
+        }
+
+        draw_game();
+        if(state == TITLE)
+            draw_box("Snake", "Eat the apples", "EXE: play     BACK: quit");
+        if(state == OVER) {
+            snprintf(line, sizeof line, score == best && score > 0 ? "New best: %d" : "Score: %d", score);
+            draw_box("Game over", line, "EXE: again     BACK: quit");
+        }
+        dupdate();
+        cg_sleep_ms(10);
+    }
+
+    cg_quit();
+    return 0;
+}
+=== END FILE ===
+
+=== FILE: examples/snake/test/keys.txt ===
+# Start, eat the first apple, run into the left wall.
+gap:150 EXE DOWN LEFT
+wait:3000
+# Game over: "New best: 1", saved in SNAKE.SAV. BACK quits.
+BACK
+=== END FILE ===
+
+The other examples in the SDK: examples/settings (ui_menu, a scrolling list of options
+changed with LEFT/RIGHT, settings saved in a file), examples/notes (typing with ALPHA,
+a blinking cursor, notes in files), examples/plot (graphs with <math.h>, pan and zoom),
+examples/timer (stopwatch with laps, countdown with an alarm), hello (the template).
+
+======================================================================================
+## 12. Other open-source CG100 add-ins to learn from
+======================================================================================
+
+=== FILE: ADDINS.md ===
+# Open-source add-ins for the fx-CG100 / Graph Math+
+
+Source code that runs on the CG100, to read and learn from. Old fx-CG50 / Prizm `.g3a` files and
+their source (libfxcg, PrizmSDK, `Bdisp_*`, `GetKey`) do **not** run on the CG100: the OS has no
+syscall table any more, and stock gint has no OS 02.20 support. Only code built with the CG100
+gint fork runs.
+
+| Add-in | What it is | Source | Runs on a CG100 |
+|---|---|---|---|
+| This SDK's examples | snake, settings, notes, plot, timer, hello | `examples/`, `hello/` | Built and simulated here; checked in the fx-CG100 emulator; not yet run on a calculator |
+| CG100+ | A full calculator OS replacement as an add-in, on this SDK's `lib/` | [github.com/PointOfPressure/cg100-plus](https://github.com/PointOfPressure/cg100-plus) (LGPL-3.0) | Yes (its author's daily use) |
+| CGDoom for the fx-CG100 | Doom, with the CG100 gint fork and its platform notes (`docs/PLATFORM.md`, `docs/DEVELOPMENT.md`) | [github.com/cheparukhin/cgdoom-cg100](https://github.com/cheparukhin/cgdoom-cg100) (GPL-2.0) | Yes (its README) |
+| gint, CG100 fork | The kernel every add-in here runs on | in cgdoom-cg100 (`src/gint`, toolchain) | Yes |
+| Squish It | A file compressor for the fx-CG100 / Graph Math+, needs MPM | [git-slyvtt.duckdns.org/sylvain/SquishIt](https://git-slyvtt.duckdns.org/sylvain/SquishIt) | Its author says so; not checked here |
+| KhiCAS | Computer algebra (Giac), with a Graph Math+ build under MPM | [xcas.univ-grenoble-alpes.fr](https://xcas.univ-grenoble-alpes.fr/backup/casio/khicasioen.html) | Its author says so; not checked here. A different base (not gint + cg.h) |
+
+When you read other add-ins' code for ideas, keep to this SDK's rules (`llms-full.txt` section 0):
+code written for other bases uses calls that freeze a CG100.
+
+Know another one, with source, that runs on a CG100? Add it here with where it was checked.
+=== END FILE ===

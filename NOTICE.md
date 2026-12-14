@@ -9,3 +9,8 @@ licence too.
 
 CASIO, fx-CG100 and Graph Math+ are trademarks of CASIO COMPUTER CO., LTD. This project is not affiliated with or
 endorsed by CASIO.
+
+The simulator (`sim/`) is our own code. Its `gint/display.h` declares gint's drawing API with gint's names and
+signatures (gint by Lephenixnoir, git.planet-casio.com/Lephenixnoir/gint), and its lines, circles, ellipses and
+polygons step the way gint's do so that pictures match the calculator; the circle and ellipse methods are
+Alois Zingl's (members.chello.at/~easyfilter/bresenham.html).

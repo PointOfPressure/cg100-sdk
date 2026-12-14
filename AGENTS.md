@@ -1,6 +1,43 @@
 # AGENTS.md
 
-Read this before changing anything here. It is for coding agents and for people; CLAUDE.md points here.
+For coding agents and for people. CLAUDE.md points here. The first part is for making an add-in;
+the second for changing the SDK itself.
+
+# Making an add-in
+
+Someone describes an app ("a snake game", "a unit converter"); you write it, run it in the
+simulator, look at it, check it, and hand over a `.g3a` for their fx-CG100 / Graph Math+.
+
+**Read first:** `llms-full.txt`. It has the rules (section 0: break one and the calculator freezes),
+the whole API, the keys, the limits, common mistakes and a full example. `lib/cg.h` is the API's
+source; `examples/` has five small add-ins to copy from.
+
+## The loop
+
+1. **Describe:** pin down what the app does, its screens and its keys. BACK quits. Keep it small.
+2. **Make or edit:** `./new-addin.sh myapp MyApp` (folder, name of 1-8 letters/digits), then write
+   `myapp/src/main.c`. Start from the closest example (`examples/snake` for a game, `settings` for
+   menus and options, `notes` for typing, `plot` for maths, `timer` for clocks).
+3. **Key script:** write `myapp/test/keys.txt`: the keys a person would press to try every screen,
+   ending with the keys that quit (word list in `sim.sh`'s header and llms-full.txt section 10).
+4. **Simulate:** `./sim.sh myapp`. It builds the add-in for the PC with AddressSanitizer and UBSan,
+   plays the keys against a virtual clock, and writes `myapp/sim-out/NN-KEY.png` after each step,
+   `final.png`, and `log.txt` (every text and image on each screen, file calls, warnings).
+5. **Look:** open the PNGs, every one, not only log.txt. Check: is the text inside the screen and
+   not overlapping, does each key do what it should, is anything missing, would a person
+   understand the screen? Fix and go back to 4.
+6. **Check:** `./check.sh myapp`. It builds `myapp/MyApp.g3a` and fails with a fix-it line for each
+   platform rule broken, then runs the sim under the sanitizers. Fix every FAIL; read every WARN.
+   When the screens are right: `cp myapp/build-sim/check/final.png myapp/test/final.png`.
+7. **Hand over:** the `.g3a` path and how to install it (USB flash drive mode, copy it, eject;
+   then the add-in menu). Say plainly that it was built and simulated, not run on a calculator.
+
+No toolchain yet: `tools/get-toolchain.sh` (Linux x86_64; Windows: WSL). `./sim.sh` needs only gcc
+and Python 3 with Pillow. No Linux at all: the GitHub template route in README.md ("No Linux?").
+
+Claude Code: the `cg100-app` skill (`.claude/skills/cg100-app/SKILL.md`) runs this loop.
+
+# Changing the SDK
 
 ## What this is
 
@@ -20,7 +57,8 @@ CI (`.github/workflows/build.yml`) does exactly this on every push and PR.
 
 ## Done means
 
-1. `./build.sh hello` and a fresh `./new-addin.sh` add-in both build, with no new warnings (`-Wall -Wextra`).
+1. `./check.sh` passes for `hello`, a fresh `./new-addin.sh` add-in, every `examples/*` and `sim/tests/shapes`
+   (with `--strict`), with no new warnings (`-Wall -Wextra`).
 2. The `.g3a` is under 2 MiB.
 3. Every public function in `lib/` is declared and explained in `lib/cg.h`. cg.h is the manual: if you add, change
    or remove an API, cg.h and the README's "What the base gives you" change in the same commit.
@@ -47,7 +85,11 @@ CI (`.github/workflows/build.yml`) does exactly this on every push and PR.
 
 - Never flash, write to or send anything to a connected calculator (fxlink, USB copy, OS update) unless the person
   you work for says so for that step.
-- Never commit build output (`.g3a`, `build-cg/`), CASIO OS images, OS fonts, or calculator screenshots.
+- Never commit build output (`.g3a`, `build-cg/`, `build-sim/`, `sim-out/`), CASIO OS images, OS fonts, or
+  calculator screenshots. The simulator's pictures of our own examples (`test/final.png`) are fine.
+- The simulator (`sim/`) follows gint's drawing exactly where it can (lines, circles, text are pixel-for-pixel):
+  a change to it is checked against `sim/tests/shapes/test/final.png` and the examples (`./check.sh <x> --strict`).
+- `llms-full.txt` must stay true: an API change updates it too; `tools/sync-llms.py` refreshes its example.
 - `lib/` is the same code as `cg100-plus/lib/`. A change here that CG100+ needs is made in both, or flagged in the PR.
 - `lib/tlb/` is GPL-2.0 (from CGDoom). Don't copy code from it into LGPL files, or the other way.
 - Keep to the code's style: C, gnu11, 4 spaces, `if(` with no space, short comments that say why.
