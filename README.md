@@ -28,7 +28,7 @@ Either way the add-in has only been built and simulated until it runs on your ca
 
     lib/            the base (lib/cg.h is the manual)
     hello/          the smallest add-in: a square you move with the arrows (the template)
-    examples/       snake, settings, notes, plot, timer: small add-ins to copy from
+    examples/       snake, settings, notes, plot, timer, dice: small add-ins to copy from
     new-addin.sh    copy hello/ into a new add-in
     sim.sh          run an add-in on the PC and get pictures of its screens
     check.sh        build the .g3a and check it against the calculator's rules

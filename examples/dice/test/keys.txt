@@ -1,0 +1,3 @@
+# Roll two d6, then three d6, then two d20. A roll shakes for half a second: wait.
+EXE wait:600 UP EXE wait:600 RIGHTx4 DOWN EXE wait:600
+BACK

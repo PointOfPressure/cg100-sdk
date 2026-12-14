@@ -10,7 +10,7 @@ simulator, look at it, check it, and hand over a `.g3a` for their fx-CG100 / Gra
 
 **Read first:** `llms-full.txt`. It has the rules (section 0: break one and the calculator freezes),
 the whole API, the keys, the limits, common mistakes and a full example. `lib/cg.h` is the API's
-source; `examples/` has five small add-ins to copy from.
+source; `examples/` has six small add-ins to copy from.
 
 ## The loop
 

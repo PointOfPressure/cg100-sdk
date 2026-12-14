@@ -7,7 +7,7 @@ gint fork runs.
 
 | Add-in | What it is | Source | Runs on a CG100 |
 |---|---|---|---|
-| This SDK's examples | snake, settings, notes, plot, timer, hello | `examples/`, `hello/` | Built and simulated here; checked in the fx-CG100 emulator; not yet run on a calculator |
+| This SDK's examples | snake, settings, notes, plot, timer, dice, hello | `examples/`, `hello/` | Built and simulated here; checked in the fx-CG100 emulator; not yet run on a calculator |
 | CG100+ | A full calculator OS replacement as an add-in, on this SDK's `lib/` | [github.com/PointOfPressure/cg100-plus](https://github.com/PointOfPressure/cg100-plus) (LGPL-3.0) | Yes (its author's daily use) |
 | CGDoom for the fx-CG100 | Doom, with the CG100 gint fork and its platform notes (`docs/PLATFORM.md`, `docs/DEVELOPMENT.md`) | [github.com/cheparukhin/cgdoom-cg100](https://github.com/cheparukhin/cgdoom-cg100) (GPL-2.0) | Yes (its README) |
 | gint, CG100 fork | The kernel every add-in here runs on | in cgdoom-cg100 (`src/gint`, toolchain) | Yes |

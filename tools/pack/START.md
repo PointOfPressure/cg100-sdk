@@ -40,7 +40,7 @@ Everything the simulator shows is simulated: it has not run on a calculator unti
     START.md        this
     README.md       the SDK's guide        AGENTS.md   the loop for coding agents
     lib/            the base (lib/cg.h)    hello/      the template
-    examples/       snake, settings, notes, plot, timer, each with test/keys.txt and the
+    examples/       snake, settings, notes, plot, timer, dice, each with test/keys.txt and the
                     simulator's picture of its last screen (test/final.png)
     sim.sh sim/     the simulator          check.sh    build + check
     ADDINS.md       other open-source CG100 add-ins
