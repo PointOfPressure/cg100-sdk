@@ -81,19 +81,29 @@ build_one() {   # src obj extra-flags...
             echo "The simulator has <gint/display.h> only (and cg.h's own headers). Draw with gint/display.h,"
             echo "and use cg.h for keys, time and files."
         fi
+        if grep -q "M_[A-Z0-9_]*. undeclared" "$log"; then
+            echo "The calculator's math.h has no M_PI, M_E ...: define your own (#define PI 3.14159265358979323846)."
+        fi
         echo "Build for the simulator failed (all of it: $log)."
         exit 6
     fi
 }
+# -D__NO_INLINE__: a PC's headers inline some calls (bsearch); then libccheck.py can't see them
 for s in $srcs; do
     o="$b/$(echo "$s" | tr '/' '_').o"
-    build_one "$addin/$s" "$o" -include "$root/sim/fxprintf.h" -Dmain=cg_addin_main
+    build_one "$addin/$s" "$o" -include "$root/sim/fxprintf.h" -Dmain=cg_addin_main -D__NO_INLINE__
     objs+=("$o")
 done
 build_one "$root/lib/text.c" "$b/text.o" -include "$root/sim/fxprintf.h"
 build_one "$root/lib/keys.c" "$b/keys.o" -DKEYS_HOST
 build_one "$b/assets.c" "$b/assets.o" -w
 build_one "$root/sim/sim.c" "$b/sim.o" $DEFS -Wno-unused-function -Wno-format-truncation
+# C functions the calculator's library doesn't have (they would link on the PC)
+if command -v nm >/dev/null && ! python3 "$root/sim/libccheck.py" "$root/sim/calc-libc.txt" "${objs[@]}" -- \
+        "$b/text.o" "$b/keys.o" "$b/assets.o" "$b/fonts.o" "$b/sim.o"; then
+    echo "Build for the simulator stopped: the calculator can't link this."
+    exit 6
+fi
 warns=$(grep -c "warning:" "$log" || true)
 [ "$warns" -gt 0 ] && { grep -E "warning:" "$log" | head -20; echo "($warns compiler warning(s), all in $log)"; }
 if ! $CC $SAN -o "$b/sim" "${objs[@]}" "$b/text.o" "$b/keys.o" "$b/assets.o" "$b/fonts.o" "$b/sim.o" \
