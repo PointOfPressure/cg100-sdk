@@ -49,7 +49,7 @@ function(cg100_addin)
   target_include_directories(${A_TARGET} PRIVATE "${CG_LIB_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_options(${A_TARGET} PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>
-    -Os -Wall -Wextra -ffunction-sections -fdata-sections)
+    -Os -Wall -Wextra -ffunction-sections -fdata-sections -fstack-usage)
   target_link_options(${A_TARGET} PRIVATE -Wl,--gc-sections
     "-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/${A_TARGET}.map")
   target_link_libraries(${A_TARGET} Gint::Gint)

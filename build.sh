@@ -11,7 +11,8 @@ if [ -z "$tc" ]; then
 fi
 [ -n "$tc" ] && [ -x "$tc/bin/fxsdk" ] || { echo "No toolchain. Run tools/get-toolchain.sh (Linux x86_64), or build one (README.md) and set CG100_TOOLCHAIN." >&2; exit 1; }
 export PATH="$tc/bin:$PATH"
-cd "$(dirname "$0")/${1:?usage: ./build.sh <addin-folder>}"
+dir="${1:?usage: ./build.sh <addin-folder>}"
 shift
+if [ -d "$dir" ]; then cd "$dir"; else cd "$(dirname "$0")/$dir"; fi
 fxsdk build-cg "$@"
 ls -la *.g3a

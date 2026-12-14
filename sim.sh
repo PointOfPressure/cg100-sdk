@@ -21,7 +21,7 @@
 # --tail MS (1000), --window (a live window, needs SDL2), --clean (rebuild).
 #
 # Exit status: 0 fine, 2 warnings, 3 stuck, 4 bad printf, 5 bad arguments,
-# 1 build failed or crashed. Simulated only: not a calculator test.
+# 6 didn't build, 1 crashed (sanitizer report on stderr). Simulated only: not a calculator test.
 set -e
 root="$(cd "$(dirname "$0")" && pwd)"
 addin="${1:?usage: ./sim.sh <addin-folder> [--keys \"RIGHT EXE\"] [--out DIR]}"
@@ -80,7 +80,7 @@ build_one() {   # src obj extra-flags...
             echo "and use cg.h for keys, time and files."
         fi
         echo "Build for the simulator failed (all of it: $log)."
-        exit 1
+        exit 6
     fi
 }
 for s in $srcs; do
@@ -100,7 +100,7 @@ if ! $CC $SAN -o "$b/sim" "${objs[@]}" "$b/text.o" "$b/keys.o" "$b/assets.o" "$b
         echo "Not in the simulator: $f(). Use the functions in lib/cg.h and gint/display.h."
     done
     echo "Link for the simulator failed (all of it: $log)."
-    exit 1
+    exit 6
 fi
 
 mkdir -p "$out"
