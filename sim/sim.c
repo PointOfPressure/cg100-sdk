@@ -472,13 +472,15 @@ void drect_border(int x1, int y1, int x2, int y2, int fill, int bw, int border)
 {
     if(x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if(y1 > y2) { int t = y1; y1 = y2; y2 = t; }
-    drect(x1 + bw, y1 + bw, x2 - bw, y2 - bw, fill);
-    if(bw <= 0)
-        return;
     drect(x1, y1, x2, y1 + bw - 1, border);
     drect(x1, y2 - bw + 1, x2, y2, border);
-    drect(x1, y1 + bw, x1 + bw - 1, y2 - bw, border);
-    drect(x2 - bw + 1, y1 + bw, x2, y2 - bw, border);
+    y1 += bw;
+    y2 -= bw;
+    drect(x1, y1, x1 + bw - 1, y2, border);
+    drect(x2 - bw + 1, y1, x2, y2, border);
+    x1 += bw;
+    x2 -= bw;
+    if(fill != C_NONE) drect(x1, y1, x2, y2, fill);
 }
 
 void dpixel(int x, int y, int color) { px(x, y, color); }
@@ -501,105 +503,115 @@ void dline(int x1, int y1, int x2, int y2, int color)
                 px(x, y, color);
         return;
     }
-    int dx = abs(x2 - x1), sx = x1 < x2 ? 1 : -1;
-    int dy = -abs(y2 - y1), sy = y1 < y2 ? 1 : -1;
-    int err = dx + dy;
-    while(1) {
-        px(x1, y1, color);
-        if(x1 == x2 && y1 == y2) break;
-        int e2 = 2 * err;
-        if(e2 >= dy) { err += dy; x1 += sx; }
-        if(e2 <= dx) { err += dx; y1 += sy; }
+    /* Bresenham, stepping as gint's dline() does, so lines land on the same pixels */
+    int dx = x2 - x1, dy = y2 - y1;
+    int sx = (dx > 0) - (dx < 0), sy = (dy > 0) - (dy < 0);
+    dx = abs(dx);
+    dy = abs(dy);
+    int x = x1, y = y1;
+    px(x1, y1, color);
+    if(dx >= dy) {
+        int acc = dx >> 1;
+        for(int i = 1; i < dx; i++) {
+            x += sx;
+            acc += dy;
+            if(acc > dx) { acc -= dx; y += sy; }
+            px(x, y, color);
+        }
     }
+    else {
+        int acc = dy >> 1;
+        for(int i = 1; i < dy; i++) {
+            y += sy;
+            acc += dx;
+            if(acc > dy) { acc -= dy; x += sx; }
+            px(x, y, color);
+        }
+    }
+    px(x2, y2, color);
 }
 
 void dhline(int y, int color) { dline(dwindow.left, y, dwindow.right - 1, y, color); }
 void dvline(int x, int color) { dline(x, dwindow.top, x, dwindow.bottom - 1, color); }
 
-static void hspan(int x1, int x2, int y, int color)
-{
-    for(int x = x1; x <= x2; x++)
-        px(x, y, color);
-}
-
+/* Circles and ellipses: A. Zingl's Bresenham variants
+   (members.chello.at/~easyfilter/bresenham.html), in the order gint draws them */
 void dcircle(int xm, int ym, int r, int fill, int border)
 {
-    if(r < 0) return;
-    /* midpoint circle; the inside first, then the edge */
+    if(r < 0 || (fill == C_NONE && border == C_NONE)) return;
     int x = -r, y = 0, err = 2 - 2 * r;
-    int lastfill = -1;
-    while(x <= 0) {
-        if(fill != C_NONE && y != lastfill) {
-            hspan(xm + x + 1, xm - x - 1, ym + y, fill);
-            if(y) hspan(xm + x + 1, xm - x - 1, ym - y, fill);
-            lastfill = y;
-        }
-        int r2 = err;
-        if(r2 <= y) err += ++y * 2 + 1;
-        if(r2 > x || err > y) err += ++x * 2 + 1;
-    }
-    x = -r; y = 0; err = 2 - 2 * r;
-    while(x <= 0 && border != C_NONE) {
+    do {
+        if(fill != C_NONE) dline(xm - x, ym + y, xm + x, ym + y, fill);
         px(xm - x, ym + y, border);
-        px(xm - y, ym - x, border);
+        px(xm + x, ym + y, border);
+        if(fill != C_NONE) dline(xm - x, ym - y, xm + x, ym - y, fill);
         px(xm + x, ym - y, border);
-        px(xm + y, ym + x, border);
-        int r2 = err;
-        if(r2 <= y) err += ++y * 2 + 1;
-        if(r2 > x || err > y) err += ++x * 2 + 1;
-    }
+        px(xm - x, ym - y, border);
+        r = err;
+        if(r <= y) err += ++y * 2 + 1;
+        if(r > x || err > y) err += ++x * 2 + 1;
+    } while(x <= 0);
 }
 
 void dellipse(int x1, int y1, int x2, int y2, int fill, int border)
 {
+    if(fill == C_NONE && border == C_NONE) return;
     if(x1 > x2) { int t = x1; x1 = x2; x2 = t; }
     if(y1 > y2) { int t = y1; y1 = y2; y2 = t; }
-    double cx = (x1 + x2) / 2.0, cy = (y1 + y2) / 2.0;
-    double a = (x2 - x1) / 2.0 + 0.5, b = (y2 - y1) / 2.0 + 0.5;
-    for(int y = y1; y <= y2; y++) {
-        double dy = (y - cy) / b, s = 1 - dy * dy;
-        if(s < 0) continue;
-        double hw = a * __builtin_sqrt(s);
-        int l = (int)__builtin_ceil(cx - hw - 0.5), r = (int)__builtin_floor(cx + hw + 0.5);
-        if(l < x1) l = x1;
-        if(r > x2) r = x2;
-        if(fill != C_NONE) hspan(l + 1, r - 1, y, fill);
-        if(border != C_NONE) { px(l, y, border); px(r, y, border); }
-    }
-    for(int x = x1; x <= x2 && border != C_NONE; x++) {
-        double dx = (x - cx) / a, s = 1 - dx * dx;
-        if(s < 0) continue;
-        double hh = b * __builtin_sqrt(s);
-        px(x, (int)__builtin_ceil(cy - hh - 0.5), border);
-        px(x, (int)__builtin_floor(cy + hh + 0.5), border);
+    long a = x2 - x1, b = y2 - y1, b1 = b & 1;
+    long dx = 4 * (1 - a) * b * b, dy = 4 * (b1 + 1) * a * a;
+    long err = dx + dy + b1 * a * a, e2;
+    y1 += (b + 1) / 2;
+    y2 = y1 - b1;
+    a = 8 * a * a;
+    b1 = 8 * b * b;
+    do {
+        if(fill != C_NONE) dline(x1, y1, x2, y1, fill);
+        px(x2, y1, border);
+        px(x1, y1, border);
+        if(fill != C_NONE) dline(x1, y2, x2, y2, fill);
+        px(x1, y2, border);
+        px(x2, y2, border);
+        e2 = 2 * err;
+        if(e2 <= dy) { y1++; y2--; err += (dy += a); }
+        if(e2 >= dx || 2 * err > dy) { x1++; x2--; err += (dx += b1); }
+    } while(x1 <= x2);
+    while(y1 - y2 <= b) {
+        px(x1 - 1, y1, border);
+        px(x2 + 1, y1++, border);
+        px(x1 - 1, y2, border);
+        px(x2 + 1, y2--, border);
     }
 }
 
+/* Scanline fill with the same edge rule and rounding as gint's dpoly() */
 void dpoly(int const *x, int const *y, int n, int fill, int border)
 {
-    if(n < 2) return;
-    if(fill != C_NONE && n >= 3) {
+    if(n > 2 && fill != C_NONE) {
         int ymin = y[0], ymax = y[0];
         for(int i = 1; i < n; i++) {
             if(y[i] < ymin) ymin = y[i];
             if(y[i] > ymax) ymax = y[i];
         }
-        int xs[64];
+        if(ymin < dwindow.top) ymin = dwindow.top;
+        if(ymax > dwindow.bottom) ymax = dwindow.bottom;
+        int xs[256];
         for(int yy = ymin; yy <= ymax; yy++) {
             int k = 0;
-            for(int i = 0; i < n && k < 64; i++) {
-                int j = (i + 1) % n;
-                int ya = y[i], yb = y[j];
-                if((ya <= yy && yb > yy) || (yb <= yy && ya > yy))
-                    xs[k++] = x[i] + (yy - ya) * (x[j] - x[i]) / (yb - ya);
-            }
+            for(int i = 0, j = n - 1; i < n && k < 256; j = i++)
+                if((y[i] < yy) != (y[j] < yy))
+                    xs[k++] = x[i] + (yy - y[i]) * (x[j] - x[i]) / (y[j] - y[i]);
             for(int i = 1; i < k; i++)
                 for(int j = i; j > 0 && xs[j - 1] > xs[j]; j--) { int t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t; }
-            for(int i = 0; i + 1 < k; i += 2)
-                hspan(xs[i], xs[i + 1], yy, fill);
+            for(int i = 0; i + 1 < k; i += 2) {
+                if(xs[i] >= dwindow.right || xs[i + 1] < dwindow.left) break;
+                int l = xs[i] < dwindow.left ? dwindow.left : xs[i];
+                int r = xs[i + 1] > dwindow.right ? dwindow.right : xs[i + 1];
+                dline(l, yy, r, yy, fill);
+            }
         }
     }
-    if(border != C_NONE)
+    if(n >= 2 && border != C_NONE)
         for(int i = 0; i < n; i++)
             dline(x[i], y[i], x[(i + 1) % n], y[(i + 1) % n], border);
 }

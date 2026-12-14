@@ -1,0 +1,5 @@
+# sin x; then x² − 2 zoomed in; then 1/x moved right.
+wait:200 EXE PLUS EXE EXE RIGHTx2
+# Three more EXE: the last function, then zoomed out.
+EXEx3 MINUS
+BACK

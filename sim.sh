@@ -69,7 +69,7 @@ EOF
 )
 [ -n "$srcs" ] || { echo "No .c files under SOURCES in $addin/CMakeLists.txt"; exit 5; }
 
-CFLAGS="-std=gnu11 -g -O1 -Wall -Wextra $SAN -I $root/sim/include -I $root/lib -I $addin/src -DCG_SIM"
+CFLAGS="-std=gnu11 -g -O1 -Wall -Wextra -Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types $SAN -I $root/sim/include -I $root/lib -I $addin/src -DCG_SIM"
 objs=()
 log="$b/build.log"
 : > "$log"
