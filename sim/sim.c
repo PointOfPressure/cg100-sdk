@@ -52,7 +52,7 @@ static uint64_t now_us;                     /* virtual time */
 static long frames;
 static char const *out_dir = "sim-out";
 static char files_dir[1024];
-static FILE *logf;
+static FILE *log_file;
 static bool frames_all = true;
 static bool did_init, did_quit;
 static int warnings;
@@ -72,10 +72,10 @@ static void logp(char const *fmt, ...)
 {
     va_list a;
     va_start(a, fmt);
-    if(logf) {
-        fprintf(logf, "%7.3f  ", now_us / 1e6);
-        vfprintf(logf, fmt, a);
-        fputc('\n', logf);
+    if(log_file) {
+        fprintf(log_file, "%7.3f  ", now_us / 1e6);
+        vfprintf(log_file, fmt, a);
+        fputc('\n', log_file);
     }
     va_end(a);
 }
@@ -921,13 +921,13 @@ static void write_png(char const *path, uint16_t const *fb)
 
 static void log_screen(void)
 {
-    if(!logf) return;
+    if(!log_file) return;
     for(int i = 0; i < n_shown; i++) {
         item_t *t = &shown[i];
         if(t->image)
-            fprintf(logf, "           image %-14s at %d,%d  %dx%d\n", t->text, t->x, t->y, t->w, t->h);
+            fprintf(log_file, "           image %-14s at %d,%d  %dx%d\n", t->text, t->x, t->y, t->w, t->h);
         else
-            fprintf(logf, "           text  %-9s at %d,%d  %dx%d  #%04X  \"%s\"\n",
+            fprintf(log_file, "           text  %-9s at %d,%d  %dx%d  #%04X  \"%s\"\n",
                 t->what, t->x, t->y, t->w, t->h, t->color & 0xffff, t->text);
     }
 }
@@ -1304,7 +1304,7 @@ static void finish(char const *how, int code)
     printf("%s after %.2f s (virtual), %ld frames. Pictures and log.txt in %s/\n", how, now_us / 1e6, frames, out_dir);
     if(warnings)
         printf("%d warning%s (above, and in log.txt).\n", warnings, warnings > 1 ? "s" : "");
-    if(logf) fclose(logf);
+    if(log_file) fclose(log_file);
     fflush(stdout);
     _exit(code ? code : (warnings ? 2 : 0));
 }
@@ -1336,7 +1336,7 @@ static void on_death(void)
            "The report above names the file and line.\n");
     logp("CRASH (see the sanitizer report on stderr)");
     snapshot(NULL);
-    if(logf) fclose(logf);
+    if(log_file) fclose(log_file);
 }
 const char *__asan_default_options(void) { return "detect_leaks=0:abort_on_error=0:halt_on_error=1:print_summary=1"; }
 const char *__ubsan_default_options(void) { return "halt_on_error=1:print_stacktrace=1"; }
@@ -1437,7 +1437,7 @@ int main(int argc, char **argv)
     mkdir(files_dir, 0755);
     char p[1200];
     snprintf(p, sizeof p, "%s/log.txt", out_dir);
-    logf = fopen(p, "w");
+    log_file = fopen(p, "w");
     /* old pictures would mislead */
     DIR *d = opendir(out_dir);
     struct dirent *e;
@@ -1450,8 +1450,8 @@ int main(int argc, char **argv)
     }
     if(d) closedir(d);
 
-    if(logf) {
-        fprintf(logf, "CG100 SDK simulator. Virtual time in seconds. Screens list what is on them:\n"
+    if(log_file) {
+        fprintf(log_file, "CG100 SDK simulator. Virtual time in seconds. Screens list what is on them:\n"
             "text <font> at x,y  WxH  #colour \"string\"; image <name> at x,y WxH.\n"
             "Simulated only: not a test on a calculator.\nkeys: %s\nfiles: %s\n\n", keys ? keys : "(none)", files_dir);
     }

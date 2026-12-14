@@ -1,0 +1,4 @@
+# Keys for ./sim.sh hello and ./check.sh hello (names: sim.sh --help).
+RIGHT:800 DOWN:400
+# BACK quits.
+BACK
