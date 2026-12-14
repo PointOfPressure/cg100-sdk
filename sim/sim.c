@@ -143,7 +143,7 @@ static void fmt_check(char const *fmt)
             prec = 0;
             while(*p >= '0' && *p <= '9') prec = prec * 10 + (*p++ - '0');
         }
-        while(*p && strchr("hlzjtLq", *p)) {
+        while(*p && strchr("hlzjtL", *p)) {
             if(*p == 'l' || *p == 'L') wide = true;
             p++;
         }
@@ -1375,6 +1375,30 @@ static void on_death(void)
 const char *__asan_default_options(void) { return "detect_leaks=0:abort_on_error=0:halt_on_error=1:print_summary=1"; }
 const char *__ubsan_default_options(void) { return "halt_on_error=1:print_stacktrace=1"; }
 
+/* type:TEXT: the key that carries each character (CASIO's ALPHA letters, digits, . , ( ) + - etc).
+   Only those keys: ALPHA, SHIFT or a mode key are up to the script, as the add-in wants them. */
+static int type_key(char c)
+{
+    static char const letters[26][7] = { "X", "FRAC", "SQRT", "POW", "SQUARE", "EXP", "COMMA",
+        "SIN", "COS", "TAN", "LPAR", "RPAR", "7", "8", "9", "4", "5", "6", "MUL", "DIV",
+        "1", "2", "3", "PLUS", "MINUS", "0" };
+    if(c >= 'a' && c <= 'z') c -= 32;
+    if(c >= 'A' && c <= 'Z') return key_code(letters[c - 'A']);
+    if(c >= '0' && c <= '9') { char d[2] = { c, 0 }; return key_code(d); }
+    switch(c) {
+        case '.': case '_': return K_DOT;
+        case ',': return K_COMMA;
+        case '(': return K_LPAR;
+        case ')': return K_RPAR;
+        case '+': return K_PLUS;
+        case '-': return K_MINUS;
+        case '*': return K_MUL;
+        case '/': return K_DIV;
+        case '^': return K_POW;
+    }
+    return -1;
+}
+
 static void parse_keys(char const *script)
 {
     char buf[8192];
@@ -1398,6 +1422,19 @@ static void parse_keys(char const *script)
         /* gap:N / hold:N change the times for the steps after them */
         if(!strncasecmp(tok, "gap:", 4)) { after_default = atoi(tok + 4); continue; }
         if(!strncasecmp(tok, "hold:", 5)) { hold_default = atoi(tok + 5); continue; }
+        if(!strncasecmp(tok, "type:", 5)) {
+            for(char const *c = tok + 5; *c && n_steps < MAX_STEPS; c++) {
+                int code = type_key(*c);
+                if(code < 0) { printf("type: can't type '%c' (letters, digits, and . _ , ( ) + - * / ^; _ is the DOT key, a space on CASIO's letter keys)\n", *c); exit(5); }
+                s = &steps[n_steps++];
+                memset(s, 0, sizeof *s);
+                s->hold_ms = hold_default;
+                s->after_ms = after_default;
+                s->keys[s->nkeys++] = code;
+                snprintf(s->label, sizeof s->label, "type %c", *c);
+            }
+            continue;
+        }
         if(!strncasecmp(tok, "wait:", 5) || !strncasecmp(tok, "sleep:", 6)) {
             s->after_ms = atoi(strchr(tok, ':') + 1);
             snprintf(s->label, sizeof s->label, "wait %d ms", s->after_ms);
@@ -1412,7 +1449,7 @@ static void parse_keys(char const *script)
         if(!strcmp(s->label, "+")) { s->keys[s->nkeys++] = K_PLUS; k = NULL; }
         while(k && s->nkeys < 4) {
             int code = key_code(k);
-            if(code < 0) { printf("unknown key \"%s\" in the key script. Names: UP DOWN LEFT RIGHT EXE OK BACK AC DEL SHIFT ALPHA 0-9 PLUS MINUS MUL DIV DOT SIN COS TAN X LPAR RPAR POW SQUARE SQRT FRAC EXP EXP10 COMMA HOME SETTINGS TOOLS VARIABLE CATALOG PGUP PGDOWN FORMAT ON; wait:500; RIGHT:1500 (held); RIGHTx5 (5 times)\n", k); bad = true; break; }
+            if(code < 0) { printf("unknown key \"%s\" in the key script. Names: UP DOWN LEFT RIGHT EXE OK BACK AC DEL SHIFT ALPHA 0-9 PLUS MINUS MUL DIV DOT SIN COS TAN X LPAR RPAR POW SQUARE SQRT FRAC EXP EXP10 COMMA HOME SETTINGS TOOLS VARIABLE CATALOG PGUP PGDOWN FORMAT ON; wait:500; RIGHT:1500 (held); RIGHTx5 (5 times); type:CuSO4 (the keys for those letters and digits)\n", k); bad = true; break; }
             s->keys[s->nkeys++] = code;
             k = strtok_r(NULL, "+", &save);
         }

@@ -140,6 +140,12 @@ For a blinking cursor: `int k = key_wait_timeout(500); if(k < 0) { blink = !blin
   y = 206, text in font_s at y = 209. Content above y = 205 then.
 - Text heights: font_s 13 px, font_m 17 px, font_l 23 px (bold), font_mono 14 px
   (every character 7 px wide: 56 a line). A 20-22 px row height suits font_m lists.
+- The fonts' characters (tools/list-glyphs.py makes this list). The sim warns on any
+  character a font lacks, and it draws nothing for it. Not there: accents beyond Latin-1,
+  subscript digits (draw them in font_s a few px lower), most symbols. There: the ASCII
+  range, Latin-1, Greek, arrows, and maths symbols (· × ÷ ° ± √ ≤ ≥ ≠ ∞ ← → ↑ ↓ ...):
+    In every font (360): !-~ ¡-¬ ®-ÿ ΐ-Ρ Σ-ώ ←-↟ ∀-∓ ∕ ∗-∠ ∣-∤ ∧-∭ ∴-∽ ≁-≩ ≭-≯
+    Also in font_s, font_m and font_l, not in font_mono: Ϗ ∔ ∖ ∡-∢ ∥-∦ ∮-∳ ∾-≀ ≪-≬
 - Write on-screen words the way CASIO's OS does: short and plain, key names as on the
   keys (EXE, AC, BACK, SHIFT, ALPHA, OK, DEL), "EXE: start     BACK: quit".
 
@@ -185,8 +191,11 @@ maths symbols: write them straight in strings, UTF-8: "θ = π/3, √2 ≈ 1.414
     int  text_height(font_t const *font);
     int  text_wrap(int x, int y, int width, int color, font_t const *font, char const *str);
                                   // word-wrapped; "\n" breaks; returns y below it
-    printf formats: %d %u %x %s %c %f %.2f %g %e, flags - + 0 and widths (%5d, %-10s,
-    %02d). No %* (rule 0).
+    printf formats (fxlibc's own, read from its source): %d %i %u %x %X %o %c %s %f %e %g
+    %p, flags - + 0 space, widths (%5d, %-10s, %02d), precision (%.2f, %.4g, %.3s), and the
+    length modifiers h hh l ll z j t (so %ld %lu %lld %zu are fine). Not: * as width or
+    precision (rule 0), %a (prints nothing), %.0s (prints the whole string), %#g (still
+    drops trailing zeros), %lc %ls. The simulator stops on those.
 
 Screens
     void ui_frame(char const *title);      // clear + title bar (content from y = 30)
@@ -248,6 +257,10 @@ K_PLUS K_MINUS K_MUL K_DIV  + − × ÷  K_FORMAT  FORMAT        K_ON        ON
 Don't use HOME or ON for your own things (people expect the OS's meaning). BACK leaves.
 Hold SHIFT + 7 + 3 + AC for 2 s: emergency exit from any add-in.
 
+key_wait() and keys_update() hand back SHIFT and ALPHA like any other key (lib/keys.c
+reads the keyboard matrix; the OS's SHIFT/ALPHA modes don't run). So a text field is
+yours to build: nothing is typed or made lower case for you.
+
 Letters (CASIO's ALPHA letters printed on the keys; for typing text):
     A x(XTT)  B FRAC  C √  D ^  E x²  F e^x  G ,  H sin  I cos  J tan  K (  L )
     M 7  N 8  O 9  P 4  Q 5  R 6  S ×  T ÷  U 1  V 2  W 3  X +  Y −  Z 0  space: DOT
@@ -257,6 +270,13 @@ In C:
         K_MUL, K_DIV, K_1, K_2, K_3, K_PLUS, K_MINUS, K_0 };    /* A..Z */
 A text field usually toggles a mode with ALPHA (123 -> ABC -> abc), shows the mode
 at the top right, and uses EXE for a new line, DEL to delete (examples/notes).
+
+Typing mixed case and digits (a formula like CuSO4.5H2O, a name): digits are on their
+own keys, so only letters need a mode. Cheap scheme: letters come out as capitals;
+SHIFT is a one-shot "next letter small" (clear it after each letter); digits type as
+digits; DOT is the dot or a space. Typing CuSO4: C, SHIFT, U, S, O, 4. Show the state
+(a small "a" while SHIFT is armed). Letters and digits share keys (M is 7), so if both
+are needed in one field, use the ALPHA toggle instead, as notes does.
 
 ======================================================================================
 ## 6. Drawing (gint, from <gint/display.h>, included by cg.h): the calls that are safe
@@ -321,6 +341,21 @@ Making a sprite sheet: any editor, or a few lines of Python with Pillow.
 - Heap: malloc/calloc/realloc/free, about 6 MiB in total. Check for NULL.
 - Static data (globals and statics): keep under about 250 KB in all (rule 0).
 - Stack: a few KB per function at most (rule 0).
+- The C library is fxlibc, a small one (plus OpenLibm for <math.h>). A function it lacks
+  links on a PC but not for the calculator: the simulator checks every call against the
+  real list (sim/calc-libc.txt) and stops with the name. What there is:
+    <stdlib.h>  malloc calloc realloc free  atoi atol atof  strtol strtoul strtod strtof
+                strtoll strtoull  abs labs llabs div  rand srand  qsort   (bsearch: NO)
+    <string.h>  memcpy memmove memset memcmp memchr  strlen strcpy strncpy strcat strncat
+                strcmp strncmp strchr strrchr strstr strspn strcspn strpbrk strtok
+                strdup strndup strcasecmp   (strlcpy, strsep, strtok_r: NO)
+    <ctype.h>   isalpha isdigit isalnum isspace isupper islower ispunct isxdigit
+                isprint iscntrl isgraph toupper tolower
+    <stdio.h>   snprintf sprintf vsnprintf sscanf  (no console, and no fopen: files are
+                cg.h's file_*)
+    <math.h>    as above. No M_PI, M_E: write #define PI 3.14159265358979323846
+    <stdint.h> <stdbool.h> <stddef.h> <limits.h> <float.h> <errno.h> <assert.h>
+  time() has no clock behind it: use cg_ms() (cg.h).
 - A frame: redrawing all 396x224 and dupdate() takes a few ms. 30-60 frames a
   second is fine for simple games; cg_sleep_ms(10..20) per frame.
 
@@ -352,7 +387,11 @@ Making a sprite sheet: any editor, or a few lines of Python with Pillow.
 ======================================================================================
 
 On Linux (x86_64), in the SDK folder:
-    tools/get-toolchain.sh            # once: the calculator compiler (~55 MB)
+    tools/get-toolchain.sh            # once: the calculator compiler (~55 MB), into
+                                      # ~/.local/share/cg100-toolchain (or give it a DIR)
+    # Toolchain somewhere else? export CG100_TOOLCHAIN=DIR in every shell: build.sh and
+    # check.sh look there first, and say where they looked if they find none. ./sim.sh
+    # needs no toolchain.
     ./new-addin.sh myapp MyApp        # a new add-in from the template (or make the files)
     ./sim.sh myapp                    # run it on the PC: pictures in myapp/sim-out/
     ./check.sh myapp                  # build myapp/MyApp.g3a and check every rule
@@ -372,6 +411,12 @@ Writes myapp/sim-out/00-start.png, 01-EXE.png, ... final.png (the 396x224 screen
 each step) and log.txt (every text and image on each screen with its position and
 colour, key presses, file calls, warnings). LOOK at the PNGs: the text log can't show
 overlaps, colours that clash or things off-screen.
+Letter -> key word (for key scripts; no ALPHA needed in a script, the key is the letter):
+    A X   B FRAC  C SQRT  D POW  E SQUARE  F EXP  G COMMA  H SIN  I COS  J TAN  K LPAR
+    L RPAR  M 7  N 8  O 9  P 4  Q 5  R 6  S MUL  T DIV  U 1  V 2  W 3  X PLUS  Y MINUS
+    Z 0  space DOT.   The key word X is the letter A, not X; F and K are not key words.
+Shortcut: type:CuSO4.5H2O presses the key for each character (letters of either case,
+digits, . _ , ( ) + - * / ^). It never presses SHIFT or ALPHA: put those in yourself.
 Key script words (spaces between):
     EXE  OK  BACK  AC  DEL  UP DOWN LEFT RIGHT  SHIFT  ALPHA  0-9  PLUS MINUS MUL DIV
     DOT  SIN COS TAN  X  LPAR RPAR  POW SQUARE SQRT FRAC EXP EXP10 COMMA  PGUP PGDOWN

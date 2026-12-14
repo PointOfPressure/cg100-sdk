@@ -29,6 +29,9 @@ under `ASSETS` in `CMakeLists.txt`, with `assets/fxconv-metadata.txt` (llms-full
 Write `<folder>/test/keys.txt`: the keys that visit every screen and feature, ending with the keys
 that quit. `#` comments say what each line shows. After a key that starts something slow (an
 animation), add `wait:600`: a key pressed while the add-in is busy is lost, on the calculator too.
+To type text use `type:CuSO4.5H2O` (one key per character; letter-to-key table in llms-full.txt
+section 10). The C library is fxlibc's, not a PC's: the sim stops on a call or a printf format it
+lacks (list in llms-full.txt section 8).
 
 ## 2. Run it and LOOK
 
@@ -54,9 +57,12 @@ cause, don't hide it.
 ```
 
 Fix every `FAIL` (each has a `fix:` line) and think about every `WARN`. Repeat until
-`check: OK`. If the toolchain is missing, run `tools/get-toolchain.sh` (Linux x86_64) first.
+`check: OK`. If the toolchain is missing, run `tools/get-toolchain.sh` (Linux x86_64) first (it installs to
+`~/.local/share/cg100-toolchain`; elsewhere, `export CG100_TOOLCHAIN=<folder>` in every shell).
 When the screens are right, keep the last one as the reference:
-`cp <folder>/build-sim/check/final.png <folder>/test/final.png`.
+`cp <folder>/build-sim/check/final.png <folder>/test/final.png`. Why: from then on `check.sh`
+compares each run's last screen with it and WARNs when it changed, so a later edit that breaks
+a screen is caught. After a change you meant, look at the new screen and copy it again.
 
 ## 4. Hand over
 

@@ -32,7 +32,9 @@ source; `examples/` has six small add-ins to copy from.
 7. **Hand over:** the `.g3a` path and how to install it (USB flash drive mode, copy it, eject;
    then the add-in menu). Say plainly that it was built and simulated, not run on a calculator.
 
-No toolchain yet: `tools/get-toolchain.sh` (Linux x86_64; Windows: WSL). `./sim.sh` needs only gcc
+No toolchain yet: `tools/get-toolchain.sh` (Linux x86_64; Windows: WSL; it goes to
+`~/.local/share/cg100-toolchain`, and anywhere else needs `export CG100_TOOLCHAIN=<folder>` in every shell;
+`check.sh` says where it looked). `./sim.sh` needs only gcc
 and Python 3 with Pillow. No Linux at all: the GitHub template route in README.md ("No Linux?").
 
 Claude Code: the `cg100-app` skill (`.claude/skills/cg100-app/SKILL.md`) runs this loop.
@@ -75,6 +77,8 @@ CI (`.github/workflows/build.yml`) does exactly this on every push and PR.
 - File calls hand control to the OS: never per frame, and redraw the whole screen after one.
 - 16/32-bit reads from odd addresses are an address error. Use memcpy for unaligned data.
 - printf on the calculator (fxlibc) has no `*` width or precision: `"%.*s"` reads garbage. Cut strings with memcpy.
+  `%ld %zu %.4g` are fine. The C library is fxlibc's, a small one (no `bsearch`, `strlcpy`, `M_PI`):
+  the sim fails on any call it lacks (`sim/calc-libc.txt`, made by `tools/mk-calc-libc.sh`).
 - Screen 396 x 224, RGB565 (`C_RGB(r,g,b)`, 0-31 each). File names 8.3. Binary at most 2 MiB.
 - Hardware, memory map and OS details: cgdoom-cg100's
   [PLATFORM.md](https://github.com/cheparukhin/cgdoom-cg100/blob/main/docs/PLATFORM.md) and

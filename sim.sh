@@ -15,6 +15,7 @@
 #   SHIFT+7      together          wait:2000 two seconds, no key
 #   gap:150      from here on, 150 ms after each key (300 at first)
 #   hold:50      from here on, keys held 50 ms (100 at first)
+#   type:CuSO4   the key for each character (A = X, B = FRAC ...: llms-full.txt section 10)
 # Without --keys, <addin>/test/keys.txt is used if there is one.
 #
 # More: --final-only (one picture), --files DIR (the calculator's storage;
