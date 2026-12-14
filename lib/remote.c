@@ -12,6 +12,16 @@
                   when it's big (putrecv.c)
      type "restart": leave the add-in with code 3; MPM then starts it again
                   (from storage, so a file sent with "put" takes effect)
+     RIG1 (the TR's `rig`, cgos/tools/rig.py):
+     type "ver": answers "ver 1 <add-in> <build>" (the build id is also in the
+                  file as "CGBUILD:<build>", so the rig can tell what runs)
+     type "cfg": text payload, passed to the add-in's cg_remote_cfg() (CG100+:
+                  rigcfg.c, the settings a replayed test needs); answers its text
+     type "sandbox": from now on files are not written (cg_files_sandbox), so
+                  replayed keys can't change the student's files. Only a
+                  restart ends it (everything is read again from storage);
+                  the add-in restarts by itself if the rig goes quiet for 2
+                  minutes or the link goes away
    keys.c merges the remote keys into every keyboard reading. */
 #include "cg.h"
 
@@ -21,15 +31,103 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <gint/defs/timeout.h>
+#include <gint/clock.h>
+#include <gint/mpu/usb.h>
 #include "backlight.h"
 #include "putrecv.h"
 
+/* RIG1: the build id, from build.sh (build-cg/cg_build.h) */
+#if __has_include("cg_build.h")
+#include "cg_build.h"
+#endif
+#ifndef CG_BUILD
+#define CG_BUILD __DATE__ "-" __TIME__
+#endif
+char const cg_build_id[] = "CGBUILD:" CG_BUILD;
+/* The add-in's name and its settings for the rig: CG100+ has its own (rigcfg.c) */
+__attribute__((weak)) char const cg_app_id[] = "addin";
+__attribute__((weak)) int cg_remote_cfg(char const *in, char *out, int max)
+{
+    (void)in;
+    return snprintf(out, max, "cfg none");
+}
+static uint32_t g_sandbox_heard;    /* cg_ms() of the last message while in the sandbox */
+#define SANDBOX_QUIET_MS 120000
+
 static bool g_open;
+/* BAT1: the link was asked for (cg_remote_start), so it is kept open while a
+   cable is in, and looked for again while none is */
+static bool g_want;
+static uint32_t g_check;        /* cg_ms() of the next look (cg_remote_idle) */
+static uint32_t g_since;        /* when it was opened */
+#define REMOTE_PROBE_MS  10000  /* no cable: look again after this long */
+#define REMOTE_HOST_MS   30000  /* a cable but no host: let it go after this long... */
+#define REMOTE_NOHOST_MS 60000  /* ... and look again after this long */
 static char g_putlast[64] = "putstat none";
 static bool g_putlast_read;
 uint8_t cg_remote_rows[12];   /* same layout as the matrix rows in keys.c */
 
+static bool link_open(void);
+
 bool cg_remote_start(void)
+{
+    g_want = true;
+    g_check = cg_ms() + 1000;
+    return link_open();
+}
+
+static void link_close(void)
+{
+    if(g_open)
+        usb_close();
+    g_open = false;
+    memset(cg_remote_rows, 0, sizeof cg_remote_rows);
+}
+
+/* VBUS, read from the USB module (valid while it is powered: the link open) */
+static bool vbus(void)
+{
+    return SH7305_USB.INTSTS0.VBSTS != 0;
+}
+
+/* BAT1: from cg_idle(), so only while the add-in waits for keys */
+void cg_remote_idle(void)
+{
+    if(!g_want)
+        return;
+    uint32_t now = cg_ms();
+    if((int32_t)(now - g_check) < 0)
+        return;
+    if(g_open) {
+        if(!vbus()) {                       /* no cable (or it was pulled out) */
+            link_close();
+            g_check = now + REMOTE_PROBE_MS;
+        }
+        else if(usb_is_open())              /* a host: keep it */
+            g_check = now + 1000;
+        else if((int32_t)(now - g_since) >= REMOTE_HOST_MS) {
+            link_close();                   /* a charger, or a host that never came */
+            g_check = now + REMOTE_NOHOST_MS;
+        }
+        else
+            g_check = now + 1000;
+        return;
+    }
+    /* closed: open for a moment to read VBUS */
+    if(!link_open()) {
+        g_check = now + REMOTE_PROBE_MS;
+        return;
+    }
+    sleep_us(10000);
+    if(!vbus()) {
+        link_close();
+        g_check = cg_ms() + REMOTE_PROBE_MS;
+        return;
+    }
+    g_check = cg_ms() + 1000;
+}
+
+static bool link_open(void)
 {
     if(g_open)
         return true;
@@ -40,18 +138,24 @@ bool cg_remote_start(void)
         if(n > 0) { t[n] = 0; memcpy(g_putlast, t, n + 1); }
         put_state(g_putlast);
     }
+    cg_clock_os();          /* CLK1: the USB link only ever runs at the OS's clock */
     usb_interface_t const *interfaces[] = { &usb_ff_bulk, NULL };
     /* Does not wait for a host: with no cable this returns at once */
     g_open = (usb_open(interfaces, GINT_CALL_NULL) == 0);
+    g_since = cg_ms();
     return g_open;
 }
 
 void cg_remote_stop(void)
 {
-    if(g_open)
-        usb_close();
-    g_open = false;
-    memset(cg_remote_rows, 0, sizeof cg_remote_rows);
+    g_want = false;
+    link_close();
+}
+
+/* CLK1: the USB module is powered (the link is open, with or without a host) */
+bool cg_remote_open(void)
+{
+    return g_open;
 }
 
 bool cg_remote_connected(void)
@@ -109,6 +213,7 @@ static void put_end(void)
 {
     char t[80];
     usb_close();
+    cg_files_sandbox = false;       /* an upload is always saved */
     put_save(t, sizeof t);
     exit(3);
 }
@@ -124,12 +229,20 @@ static void put_stat(void)
 
 void cg_remote_poll(void)
 {
+    /* RIG1: a sandbox nobody looks after any more (the rig stopped, or the
+       cable came out): restart, so what was typed in it is dropped and the
+       student's files are read again */
+    if(cg_files_sandbox && (!g_open || !usb_is_open()
+            || (int32_t)(cg_ms() - g_sandbox_heard) > SANDBOX_QUIET_MS))
+        exit(3);
     if(!g_open || !usb_is_open())
         return;
 
     usb_fxlink_header_t h;
     while(usb_fxlink_handle_messages(&h)) {
         bool ours = !strncmp(h.application, "cg", 16);
+        if(cg_files_sandbox)
+            g_sandbox_heard = cg_ms();
 
         if(ours && !strncmp(h.type, "keys", 16) && h.size <= 8) {
             uint8_t codes[8];
@@ -194,6 +307,32 @@ void cg_remote_poll(void)
                 usb_fxlink_drop_transaction();
             usb_fxlink_text("restarting", 0);
             exit(3);                 /* gint returns 3 to MPM, which starts us again */
+        }
+        else if(ours && !strncmp(h.type, "ver", 16)) {
+            if(h.size > 0)
+                usb_fxlink_drop_transaction();
+            char t[96];
+            snprintf(t, sizeof t, "ver 1 %s %s", cg_app_id, cg_build_id + 8);
+            usb_fxlink_text(t, 0);
+        }
+        else if(ours && !strncmp(h.type, "cfg", 16)) {
+            char in[64], t[96];
+            in[0] = 0;
+            if(h.size > 0 && h.size < sizeof in) {
+                usb_read_sync(usb_ff_bulk_input(), in, h.size, false);
+                in[h.size] = 0;
+            }
+            else if(h.size > 0)
+                usb_fxlink_drop_transaction();
+            cg_remote_cfg(in, t, sizeof t);
+            usb_fxlink_text(t, 0);
+        }
+        else if(ours && !strncmp(h.type, "sandbox", 16)) {
+            if(h.size > 0)
+                usb_fxlink_drop_transaction();
+            cg_files_sandbox = true;
+            g_sandbox_heard = cg_ms();
+            usb_fxlink_text("sandbox 1", 0);
         }
         else if(ours && !strncmp(h.type, "osshot", 16)) {
             if(h.size > 0)

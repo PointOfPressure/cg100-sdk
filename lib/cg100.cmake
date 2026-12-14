@@ -15,7 +15,7 @@ find_package(Gint 2.11 REQUIRED)
 # Stock gint has no OS 02.20 table: require the CG100 fork.
 file(STRINGS "${GINT_CONFIG_PATH}" CG_HAS_FORK REGEX "^#define GINT_CG100_OS_COMPAT 1$")
 if(NOT CG_HAS_FORK)
-  message(FATAL_ERROR "Needs the CG100 gint fork: build the toolchain from cgdoom-cg100 (see README.md)")
+  message(FATAL_ERROR "Needs the CG100 gint fork: run tools/build-toolchain.sh sim gint in ~/dev/cgdoom-cg100")
 endif()
 
 set(CG_LIB_DIR "${CMAKE_CURRENT_LIST_DIR}")
@@ -45,7 +45,8 @@ function(cg100_addin)
     fxconv_declare_assets(${A_ASSETS} WITH_METADATA)
   endif()
   add_executable(${A_TARGET} ${A_SOURCES} ${A_ASSETS} ${CG_LIB_SOURCES} ${CG_FONT_OBJECTS})
-  target_include_directories(${A_TARGET} PRIVATE "${CG_LIB_DIR}")
+  # RIG1: build-cg/cg_build.h (written by build.sh: the build id remote.c answers "ver" with)
+  target_include_directories(${A_TARGET} PRIVATE "${CG_LIB_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
   target_compile_options(${A_TARGET} PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-std=gnu11>
     -Os -Wall -Wextra -ffunction-sections -fdata-sections)

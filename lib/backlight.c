@@ -106,6 +106,7 @@ static bool ready;
 static bool new_lcd;
 static int cur_fine;          /* -1 = custom raw state */
 static int saved_fine;        /* for backlight_on() */
+static bool dimmed;           /* BAT1: backlight_dim() is in force (off after it keeps saved_fine) */
 static int cur_pwm = -1;      /* last PWM index sent (-1 = unknown, always send) */
 static bl_state_t cur;
 
@@ -230,6 +231,7 @@ static int os_level_of_fine(int f)
 bool backlight_init(void)
 {
     ready = false;
+    dimmed = false;     /* PWR1: the live state is read again below (also after the OS's power-off) */
     if(gint[HWCALC] != HWCALC_FXCG100) return false;
     if(memcmp((void *)0x80020020, "02.20.0000", 10)) return false;
     int user = *OS_LEVEL_USER;
@@ -275,6 +277,7 @@ void backlight_set(int level)
     if(level > BACKLIGHT_MAX) level = BACKLIGHT_MAX;
     apply(fine[level], os_level_of_fine(level));
     cur_fine = level;
+    dimmed = false;
 }
 
 int backlight_get(void)
@@ -297,7 +300,7 @@ int backlight_os_level(void)
 void backlight_off(void)
 {
     if(!ready) return;
-    if(cur_fine != 0 && cur_fine != os_to_fine[0]) saved_fine = cur_fine;
+    if(!dimmed && cur_fine != 0 && cur_fine != os_to_fine[0]) saved_fine = cur_fine;
     /* The OS power-off path 0x80074672 does exactly "0x51 <- 0" first [V];
        EN2 low as in every low OS level [V]. */
     bl_state_t s = { 0, 0x00, (cur_pwm >= 0) ? (uint8_t)cur_pwm : PWM_SLOW };
@@ -308,7 +311,8 @@ void backlight_off(void)
 void backlight_dim(void)
 {
     if(!ready) return;
-    if(cur_fine != 0 && cur_fine != os_to_fine[0]) saved_fine = cur_fine;
+    if(!dimmed && cur_fine != 0 && cur_fine != os_to_fine[0]) saved_fine = cur_fine;
+    dimmed = true;
     /* = end state of the OS dimmer 0x800749B6 (target duty 10 new / 0x14 old,
        EN2 low, PWM_SLOW), without its 2-units-per-step fade. [V] */
     bl_state_t s = { 0, new_lcd ? 0x0A : 0x14, PWM_SLOW };
@@ -340,6 +344,7 @@ void backlight_restore(void)
     cur.pwm = (l >= 2) ? PWM_FAST : PWM_SLOW;
     cur_fine = os_to_fine[l];
     saved_fine = cur_fine;
+    dimmed = false;
 }
 
 void backlight_set_raw(int en2, int duty, int freq_index)

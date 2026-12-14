@@ -14,6 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <gint/display.h>
+#include "clock.h"     /* CLK1: the power modes (Battery Saver / Normal / Fast) */
 
 //--- System ------------------------------------------------------------------
 
@@ -21,16 +22,39 @@
    OS (needed for files), starts the millisecond clock, waits for the launch
    key to be released. If it returns false, return from main() at once.
    Hold DEL while launching for a safe start (no page pinning). */
-bool cg_init(void);
+bool cg_init(void);   /* false at once in CASIO's Exam Mode (exam.h) */
+/* BOOT1: the loader started this add-in at power-on (its info list, tag 0x20) */
+bool cg_power_on_start(void);
 /* Set true before cg_init() to list each start-up step on screen: if the
    add-in dies while starting, the last line names the step. */
 extern bool cg_trace;
 /* Waits for all keys to be released and stops the clock. Call before
    returning from main(). */
 void cg_quit(void);
-/* Milliseconds since cg_init() (4 ms steps; pauses during file access). */
+/* Milliseconds since cg_init() (one step per tick: 4 ms unless cg_tick_ms()
+   changed it; pauses during file access). GINT1: on the CG100+ gint
+   (GINT_CU) it is real time from a free-running 32768 Hz timer, file access
+   and the OS's power-off included. */
 uint32_t cg_ms(void);
 void cg_sleep_ms(int ms);
+/* BAT1: the clock's tick, in ms (4 by default: 250 wake-ups a second). Every
+   tick wakes the CPU, so an add-in that waits for keys most of the time can
+   slow it: CG100+ uses 16. 0 = back to 4. */
+void cg_tick_ms(int ms);
+/* BAT1: sleep until the clock's next tick (the CPU sleeps in between).
+   key_wait() and key_wait_timeout() wait this way, one key scan per tick.
+   It also looks after the remote link (closed while no cable is in). */
+void cg_idle(void);
+/* GINT1: sleep for up to ms (ms < 0: no deadline of the caller's own). On the
+   CG100+ gint (GINT_CU, toolchain-gint1) nothing ticks while nobody presses a
+   key: one timer for the deadline, and the key scanner's interrupt wakes it
+   on a key (once that interrupt has been seen to work; until then, and while
+   a key is held, it wakes every tick as cg_idle() does). On any other gint it
+   is cg_idle(). key_wait() and key_wait_timeout() wait this way. */
+void cg_idle_for(int ms);
+/* BAT1: send only this box of the VRAM to the display (corners included),
+   e.g. a blinking cursor, instead of the whole frame with dupdate(). */
+void cg_update_rect(int x0, int y0, int x1, int y1);
 /* "02.20.0000" */
 char const *cg_os_version(void);
 /* Free heap in bytes (malloc can give about this much in total). */
@@ -46,13 +70,19 @@ void cg_kill_chord(bool enabled);
 /* With the calculator on USB, `cg100-remote` on the laptop takes screenshots
    and presses keys in the running add-in. cg_init() opens the link unless
    cg_remote is set to false first; cg_quit() closes it. Key presses arrive
-   through keys_update() / key_wait() like real ones. */
+   through keys_update() / key_wait() like real ones.
+   BAT1: the USB module draws current while open, so the link only stays open
+   while a cable is in (VBUS). With none, cg_idle() closes it and looks for a
+   cable again every 10 s (it opens it for 10 ms to read VBUS); a cable with
+   no host on it is let go after 30 s and looked at again a minute later. */
 extern bool cg_remote;
 bool cg_remote_start(void);
 /* One block of cg100-remote's LZ format; returns the unpacked size or -1 */
 int cg_lz_unpack(uint8_t const *s, int slen, uint8_t *dst, int dmax);
 void cg_remote_stop(void);
 bool cg_remote_connected(void);
+/* CLK1: the USB module is powered (link open, host or not): never a raised clock */
+bool cg_remote_open(void);
 
 //--- Keys ---------------------------------------------------------------------
 
@@ -78,9 +108,35 @@ void keys_update(void);
 bool key_down(int code);       /* held now */
 bool key_pressed(int code);    /* went down since the last keys_update() */
 bool key_released(int code);   /* went up since the last keys_update() */
+/* Casio's auto-repeat, as OS 02.20 does it (EZ2, read from the OS's key
+   interrupt handler at 0x8029AD5C; REPORT-ez2.md):
+   - only the four cursor keys repeat (the handler checks for exactly those
+     matrix places; the mode in which any key repeats, 0x8029B138, is never
+     switched on). DEL, digits, EXE, OK and the menu keys give one press;
+   - the first repeat comes 20 key-scan ticks after the press, then one every
+     2 ticks while the OS waits for a key (every key wait sets this with
+     0x8029B3B4(20, 2) through 0x8025F8FC). A tick is KEYSC's interval,
+     KIUINTERVALREG = 200 (0x8029AB6A): 25 ms, Casio's key tick since the
+     fx-9860 (Bkey_Set_RepeatTime counts in it), so 500 ms, then 50 ms
+     (20 a second). The emulator cannot hold a key: the tick length is the
+     one number still to be timed on the device (DEVICE-TODO.md).
+   A gap of more than KEY_STALL_MS between two scans (the program was busy)
+   restarts the wait (KEY_REPEAT_NEXT_MS once repeating), so a held key never
+   fires a burst after a slow step (INP1). The repeats keep to their 50 ms
+   on average whatever the scan tick (16 ms in CG100+: 48 or 64 ms apart). */
+#define KEY_REPEAT_FIRST_MS 500
+#define KEY_REPEAT_NEXT_MS  50
+#define KEY_STALL_MS        100
+bool key_repeats(int code);
+/* KEYS1: set by the program: DEL repeats too (keys.c) */
+extern bool key_del_repeats;
 /* Like key_pressed(), and then again and again while the key stays held
-   (after 350 ms, every 60 ms). For cursors and lists. */
+   (only for the keys key_repeats() names). For cursors and lists. */
 bool key_repeat(int code);
+/* EZ2: when the last key key_wait() / key_wait_timeout() gave was a repeat,
+   how long (ms) that key has been held since it went down; 0 for a fresh
+   press. Graph&Table pans further the longer an arrow is held. */
+int key_held_ms(void);
 /* Code of a key that was just pressed, or -1. */
 int key_any_pressed(void);
 bool key_any_down(void);
@@ -159,6 +215,12 @@ int file_write_part(char const *name, int offset, void const *data, int size, in
 /* Size in bytes, or an error. */
 int file_size(char const *name);
 int file_delete(char const *name);
+/* KEYS1: a folder in the root (fine if it is there already); names may then be
+   "FOLDER\\NAME.EXT" (one level) */
+int file_mkdir(char const *name);
+/* RIG1: true while the rig replays keys over the cable: writes and deletes do
+   nothing and return 0 (lib/remote.c "sandbox"; a restart ends it) */
+extern bool cg_files_sandbox;
 
 /* Save data with a length and a checksum, so a damaged or foreign file is
    refused instead of loaded. save_read() returns the size, or an error
@@ -176,5 +238,16 @@ typedef struct {
     bool safe_start;  /* DEL was held at launch */
 } cg_protect_t;
 cg_protect_t cg_protect_info(void);
+
+//--- More headers (include them yourself when you need them) ------------------
+
+/* battery.h  cg_battery_level(): 3, 2, 1 bars, 17 low, 18 dead, 0 unknown.
+               An OS call: now and then, never every frame.
+   power.h    cg_power_off(): switch off the OS's way; returns when ON is
+               pressed (redraw then). Use it instead of gint_poweroff().
+   clock.h    cg_clock_mode(): Battery Saver / Normal / Fast CPU clock.
+               Normal (the default) never touches the clock.
+   exam.h     why cg_init() says no in CASIO's Exam Mode. Optional: define
+               char const cg_app_name[] = "Snake"; and the refusal names it. */
 
 #endif /* CG_H */

@@ -52,12 +52,16 @@ Then HOME, TOOLS, pick the add-in, EXE.
 ## What the base gives you (lib/cg.h)
 
 - `cg_init()` / `cg_quit()`: calculator check, code-page protection, a millisecond clock.
+  `cg_init()` says no (and the add-in quits) in CASIO's Exam Mode.
 - Keys: `keys_update()` once a frame, then `key_down`, `key_pressed`, `key_released`, `key_repeat`;
-  `key_wait()` for menus.
+  `key_wait()` for menus. Only the four arrows auto-repeat, as in CASIO's OS.
 - Text: `font_s`, `font_m`, `font_l`, `font_mono` with Greek and maths symbols;
   `text`, `text_center`, `text_right`, `text_wrap`.
 - Screens: `ui_frame`, `ui_hint`, `ui_menu`, `ui_message`, `ui_confirm`.
-- Files: `file_read`, `file_write`, `file_size`, `file_delete`; `save_read` / `save_write` with a checksum.
+- Files: `file_read`, `file_write`, `file_size`, `file_delete`, `file_mkdir`; `save_read` / `save_write`
+  with a checksum.
+- Extras in their own headers: `battery.h` (battery level), `power.h` (switch off the OS's way),
+  `clock.h` (CPU clock modes).
 - Images: put a PNG in the add-in's `assets/`, list it under `ASSETS` in `CMakeLists.txt`,
   declare `extern bopti_image_t img_<name>;`, draw with `dimage` / `dsubimage` (gint). 1-bit transparency.
 - Emergency exit from any add-in: hold SHIFT + 7 + 3 + AC for 2 s.

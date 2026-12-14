@@ -13,6 +13,9 @@
 #include <gint/kmalloc.h>
 #include <gint/usb.h>
 #include <string.h>
+#if defined(GINT_CU) && GINT_CU >= 1
+#include <gint/cu.h>
+#endif
 
 #define ERR_NAME    -100   /* not an 8.3 name */
 #define ERR_MEMORY  -101   /* no P1 memory for the transfer */
@@ -22,7 +25,7 @@
 
 #define WRITE_CHUNK (32 << 10)
 
-enum { OP_READ, OP_WRITE, OP_SIZE, OP_DELETE, OP_WRITE_PART, OP_READ_PART, OP_FIND };
+enum { OP_READ, OP_WRITE, OP_SIZE, OP_DELETE, OP_WRITE_PART, OP_READ_PART, OP_FIND, OP_MKDIR };
 
 typedef struct {
     uint16_t path[32];
@@ -55,14 +58,14 @@ static void *p1_alloc(size_t size)
 }
 
 /* 8.3, from the characters the calculator's own Memory app keeps. */
-static bool valid_name(char const *name)
+static bool valid_83(char const *name, bool folder)
 {
     int base = 0, ext = -1;
     if(!name)
         return false;
     for(char const *c = name; *c; c++) {
         if(*c == '.') {
-            if(ext >= 0 || base == 0)
+            if(folder || ext >= 0 || base == 0)
                 return false;
             ext = 0;
             continue;
@@ -79,6 +82,28 @@ static bool valid_name(char const *name)
             return false;
     }
     return base > 0 && ext != 0;
+}
+
+/* KEYS1: a name in the root, or in one folder: "Capt\\Capt01.bmp" */
+static bool valid_name(char const *name)
+{
+    if(!name)
+        return false;
+    char const *sep = strchr(name, '\\');
+    if(!sep)
+        return valid_83(name, false);
+    char folder[9];
+    int n = (int)(sep - name);
+    if(n < 1 || n > 8 || strchr(sep + 1, '\\'))
+        return false;
+    memcpy(folder, name, n);
+    folder[n] = 0;
+    return valid_83(folder, true) && valid_83(sep + 1, false);
+}
+
+static bool valid_folder(char const *name)
+{
+    return name && !strchr(name, '\\') && valid_83(name, true);
 }
 
 static int write_all(int fd, uint8_t const *data, int size)
@@ -224,6 +249,13 @@ static int os_job(void *arg)
         rc = BFile_Remove(j->path);
         j->result = (rc >= 0 || rc == BFile_EntryNotFound) ? 0 : rc;
         break;
+
+    case OP_MKDIR:          /* KEYS1: a folder (one that is there already is fine) */
+        fd = BFile_Open(j->path, BFile_ReadOnly);
+        if(fd >= 0) { BFile_Close(fd); j->result = 0; break; }
+        rc = BFile_Create(j->path, BFile_Folder, NULL);
+        j->result = rc >= 0 ? 0 : rc;
+        break;
     }
     return 0;
 }
@@ -233,18 +265,33 @@ static int os_job(void *arg)
    link around every OS call and open it again after. */
 static void os_call(job_t *job)
 {
+    cg_clock_os();          /* CLK1: no flash access at a raised clock: the OS's first */
     bool usb = usb_is_open();
     if(usb) cg_remote_stop();
+#if defined(GINT_CU) && GINT_CU >= 1
+    uint64_t t0 = cu_clock_us();    /* GINT1: each OS call goes in the crash log */
+#endif
     gint_world_switch(GINT_CALL(os_job, (void *)job));
     gtlb_repair();
     g_os_calls++;
+#if defined(GINT_CU) && GINT_CU >= 1
+    cu_log("file op %d: %d, %u us", job->op, job->result, (unsigned)(cu_clock_us() - t0));
+#endif
     if(usb) cg_remote_start();
 }
+
+/* RIG1: while the TR's rig replays keys (remote.c "sandbox"), nothing is
+   written: writes and deletes say they worked and touch nothing, so the
+   student's files stay as they were. The rig ends it with a restart, which
+   reads everything back from storage. */
+bool cg_files_sandbox;
 
 static int run(int op, char const *name, uint8_t *p1buf, int size)
 {
     if(!valid_name(name))
         return ERR_NAME;
+    if(cg_files_sandbox && (op == OP_WRITE || op == OP_WRITE_PART || op == OP_DELETE || op == OP_MKDIR))
+        return 0;
     if(!g_job && !(g_job = p1_alloc(sizeof *g_job)))
         return ERR_MEMORY;
 
@@ -273,6 +320,11 @@ int file_size(char const *name)
 int file_delete(char const *name)
 {
     return run(OP_DELETE, name, NULL, 0);
+}
+
+int file_mkdir(char const *name)
+{
+    return valid_folder(name) ? run(OP_MKDIR, name, NULL, 0) : ERR_NAME;
 }
 
 int file_read(char const *name, void *buf, int max)
