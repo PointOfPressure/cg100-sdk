@@ -1,0 +1,6 @@
+# Open Settings, change Speed and Colour, scroll to the end, turn on Big text.
+EXE DOWN RIGHTx3 DOWN RIGHT DOWNx8 EXE
+# Back to the menu (saves SETTINGS.CFG), look at Show settings.
+BACK DOWN EXE
+# Back, and BACK on the menu quits.
+EXE BACK
