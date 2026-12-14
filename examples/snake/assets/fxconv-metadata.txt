@@ -1,0 +1,6 @@
+# How fxconv turns each image into C for the calculator.
+# rgb565a: full colour; transparent pixels stay transparent.
+sprites.png:
+  type: bopti-image
+  name: img_sprites
+  profile: rgb565a

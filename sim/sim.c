@@ -1348,6 +1348,9 @@ static void parse_keys(char const *script)
             rep = atoi(x + 1);
             *x = 0;
         }
+        /* gap:N / hold:N change the times for the steps after them */
+        if(!strncasecmp(tok, "gap:", 4)) { after_default = atoi(tok + 4); continue; }
+        if(!strncasecmp(tok, "hold:", 5)) { hold_default = atoi(tok + 5); continue; }
         if(!strncasecmp(tok, "wait:", 5) || !strncasecmp(tok, "sleep:", 6)) {
             s->after_ms = atoi(strchr(tok, ':') + 1);
             snprintf(s->label, sizeof s->label, "wait %d ms", s->after_ms);

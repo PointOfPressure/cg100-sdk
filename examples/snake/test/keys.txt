@@ -1,0 +1,5 @@
+# Start, eat the first apple, run into the left wall.
+gap:150 EXE DOWN LEFT
+wait:3000
+# Game over: "New best: 1", saved in SNAKE.SAV. BACK quits.
+BACK
