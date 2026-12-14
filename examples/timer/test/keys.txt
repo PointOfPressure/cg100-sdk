@@ -1,0 +1,6 @@
+# Stopwatch: start, a lap after 2 s, stop after 3 s.
+EXE wait:2000 OK wait:1000 EXE
+# Timer page: 2 minutes, start. Virtual time makes two minutes quick.
+RIGHT UP EXE wait:120200
+# "Time's up" flashes; any key stops it. Back to the stopwatch, and quit.
+EXE LEFT BACK
