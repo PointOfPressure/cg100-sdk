@@ -1,6 +1,6 @@
 # ai1: the CG100 SDK made AI-first
 
-**Status: all 7 steps done, on branch `ai1` in ~/dev/cg100-sdk-ai1 (16 commits). Nothing pushed,
+**Status: all 7 steps done, on branch `ai1` in ~/dev/cg100-sdk-ai1 (14 commits). Nothing pushed,
 published or run on a calculator.** Every add-in here has been built, simulated and (most screens)
 compared with the fx-CG100 emulator. None has run on a real CG100.
 
