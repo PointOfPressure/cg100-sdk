@@ -7,7 +7,7 @@ menus, files and saves, and the code-page protection that stops add-ins crashing
 [gint](https://git.planet-casio.com/Lephenixnoir/gint) and the [fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk)
 by Lephenixnoir, using the CG100 gint fork from [cgdoom-cg100](https://github.com/cheparukhin/cgdoom-cg100).
 
-Add-ins need a calculator jailbroken with [Casio Unlocked](https://casio-unlocked.pages.dev) (MPM add-in menu).
+Add-ins need a calculator jailbroken with [Casio Unlocked](https://casio-unlocked.pages.dev) (its own add-in loader, not MPM).
 Help and questions: the [Casio Unlocked Discord](https://discord.gg/RHapgDBtj7) or the
 [Planète Casio thread](https://www.planet-casio.com/Fr/forums/topic19785-1-casio-unlocked-jailbreak-de-la-fx-cg100-graph-math-windows-et-linux.html).
 
